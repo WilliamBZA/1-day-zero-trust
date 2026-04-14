@@ -1,0 +1,44 @@
+@model IEnumerable<Web.Models.Order>
+@{
+    ViewData["Title"] = "Orders";
+}
+
+<h1 class="h3 mb-4">Orders <small class="text-muted fs-6">via OrdersApi (JWT forwarding)</small></h1>
+
+@if (Model is null || !Model.Any())
+{
+    <div class="alert alert-warning">
+        <strong>No orders returned.</strong> Make sure:
+        <ul class="mb-0 mt-2">
+            <li><code>OrdersApi</code> is running on <code>https://localhost:7302</code>.</li>
+        </ul>
+    </div>
+}
+else
+{
+    <table class="table table-striped table-hover">
+        <thead class="table-dark">
+            <tr>
+                <th>ID</th>
+                <th>Description</th>
+                <th>Owner</th>
+                <th class="text-end">Amount</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var order in Model)
+            {
+                <tr>
+                    <td>@order.Id</td>
+                    <td>@order.Description</td>
+                    <td>@order.Owner</td>
+                    <td class="text-end">@order.Amount.ToString("C")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    <p class="text-muted small">
+        Fetched from <code>GET https://localhost:7302/orders</code> with a JWT silently forwarded
+        by <code>OrdersApiClient</code>.
+    </p>
+}

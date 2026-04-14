@@ -1,0 +1,40 @@
+@{
+    ViewData["Title"] = "Passkey Login";
+}
+
+<h1 class="h3 mb-4">Login with a Passkey</h1>
+
+<div class="card shadow-sm mb-4">
+    <div class="card-body">
+        <p>
+            Authenticate using a previously registered passkey. On success you will be signed in
+            with a session cookie — the same result as the password login flow, but with no
+            password transmitted or stored.
+        </p>
+        <div class="mb-3">
+            <label for="username" class="form-label">Username (hint only)</label>
+            <input type="text" class="form-control" id="username" placeholder="alice or bob" />
+        </div>
+        <button class="btn btn-success" id="loginBtn">Login with passkey</button>
+        <div id="statusMsg" class="mt-3"></div>
+    </div>
+</div>
+
+@section Scripts {
+    <script type="module">
+        import { loginPasskey } from '/js/passkey.js';
+
+        document.getElementById('loginBtn').addEventListener('click', async () => {
+            const username = document.getElementById('username').value.trim();
+            const status   = document.getElementById('statusMsg');
+
+            try {
+                const result = await loginPasskey(username);
+                status.innerHTML = '<div class="alert alert-success">Passkey verified — signing you in...</div>';
+                window.location.href = result.redirectUrl;
+            } catch (err) {
+                status.innerHTML = `<div class="alert alert-danger">Error: ${err.message}</div>`;
+            }
+        });
+    </script>
+}

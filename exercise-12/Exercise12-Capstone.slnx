@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="Web/Web.csproj" />
+  <Project Path="OrdersApi/OrdersApi.csproj" />
+  <Project Path="ReportsService/ReportsService.csproj" />
+  <Project Path="SecurityHelper/SecurityHelper.csproj" />
+  <Project Path="..\AzureServiceBusHelper\AzureServiceBusHelper.csproj" />
+</Solution>

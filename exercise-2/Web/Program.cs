@@ -1,0 +1,94 @@
+using System.Security.Claims;
+using Fido2NetLib;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.AspNetCore.Authorization;
+using Web.Services;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddControllersWithViews().AddRazorRuntimeCompilation();
+builder.Services.AddSingleton<DemoUserStore>();
+builder.Services.AddSingleton<PasskeyCredentialStore>();
+
+builder.Services.AddDistributedMemoryCache();
+builder.Services.AddSession(o => o.IdleTimeout = TimeSpan.FromMinutes(5));
+
+builder.Services.AddSingleton(new Fido2NetLib.Fido2(new Fido2NetLib.Fido2Configuration
+{
+	ServerDomain = "localhost",
+	ServerName   = "Zero Trust Auth Demo",
+	Origins      = new HashSet<string> { "https://localhost:7201" }
+}));
+
+builder.Services
+	.AddAuthentication(options =>
+	{
+		options.DefaultAuthenticateScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+		options.DefaultSignInScheme       = CookieAuthenticationDefaults.AuthenticationScheme;
+		options.DefaultChallengeScheme    = CookieAuthenticationDefaults.AuthenticationScheme;
+	})
+	.AddCookie(options =>
+	{
+		options.LoginPath        = "/Account/Login";
+		options.LogoutPath       = "/Account/Logout";
+		options.AccessDeniedPath = "/Account/AccessDenied";
+	})
+	.AddOpenIdConnect(OpenIdConnectDefaults.AuthenticationScheme, options =>
+	{
+		var openIdSection = builder.Configuration.GetSection("OpenId");
+
+		options.Authority    = openIdSection["Authority"] ?? "https://demo.duendesoftware.com";
+		options.ClientId     = openIdSection["ClientId"]  ?? "interactive.public";
+		options.ClientSecret = openIdSection["ClientSecret"];
+		options.CallbackPath = openIdSection["CallbackPath"] ?? "/signin-oidc";
+		options.ResponseType = "code";
+		options.UsePkce      = true;
+		options.SaveTokens   = true;
+		options.GetClaimsFromUserInfoEndpoint = true;
+		options.TokenValidationParameters.NameClaimType = "preferred_username";
+
+		options.Events.OnTokenValidated = context =>
+		{
+			ClaimsIdentity? identity = context.Principal?.Identities.FirstOrDefault();
+			if (identity is null) return Task.CompletedTask;
+
+			string? displayName = context.Principal?.FindFirst("preferred_username")?.Value
+				?? context.Principal?.FindFirst("name")?.Value
+				?? context.Principal?.FindFirst("sub")?.Value;
+
+			if (!string.IsNullOrWhiteSpace(displayName) && !identity.HasClaim(c => c.Type == ClaimTypes.Name))
+				identity.AddClaim(new Claim(ClaimTypes.Name, displayName));
+
+			return Task.CompletedTask;
+		};
+
+		options.Scope.Clear();
+		options.Scope.Add("openid");
+		options.Scope.Add("profile");
+		options.Scope.Add("email");
+	});
+
+var app = builder.Build();
+
+if (!app.Environment.IsDevelopment())
+{
+	app.UseExceptionHandler("/Home/Error");
+	app.UseHsts();
+}
+
+app.UseHttpsRedirection();
+app.UseRouting();
+
+app.UseSession();
+app.UseAuthentication();
+app.UseAuthorization();
+
+app.MapStaticAssets();
+
+app.MapControllerRoute(
+	name: "default",
+	pattern: "{controller=Home}/{action=Index}/{id?}")
+	.WithStaticAssets();
+
+app.Run();

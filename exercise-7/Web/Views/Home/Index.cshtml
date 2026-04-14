@@ -1,0 +1,114 @@
+@{
+    ViewData["Title"] = "Authentication Demo";
+}
+
+<div class="row g-4">
+    <div class="col-lg-6">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body">
+                <h2 class="h4">Username/Password + Cookie Auth</h2>
+                <p class="mb-2">Use form login for interactive MVC pages.</p>
+                <ul>
+                    <li>Demo users: <code>alice</code> / <code>Pass123$</code></li>
+                    <li>Demo users: <code>bob</code> / <code>Pass123$</code></li>
+                </ul>
+                <a asp-controller="Account" asp-action="Login" class="btn btn-primary">Login</a>
+                <a asp-controller="Account" asp-action="Profile" class="btn btn-outline-secondary">Profile</a>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-6">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body">
+                <h2 class="h4">OpenID Connect Login</h2>
+                <p class="mb-3">Challenge the OpenID provider and return with an authenticated session.</p>
+                <a asp-controller="Account" asp-action="OpenIdLogin" class="btn btn-success">Login with OpenID Connect</a>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12">
+        <div class="card shadow-sm">
+            <div class="card-body">
+                <h2 class="h4">JWT Token Flow (API)</h2>
+                <p class="mb-2">Issue a JWT token using username/password, then call a protected endpoint.</p>
+                <a asp-controller="JwtBrowser" asp-action="Index" class="btn btn-primary mb-3">Open Browser JWT Demo</a>
+<pre class="bg-light p-3 border rounded"><code>POST /api/auth/token
+Content-Type: application/json
+
+{
+  "username": "alice",
+  "password": "Pass123$"
+}
+
+GET /api/auth/me
+Authorization: Bearer &lt;access_token&gt;</code></pre>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12">
+        <div class="card shadow-sm border-secondary">
+            <div class="card-header bg-secondary bg-opacity-10 fw-semibold">
+                Alternative Approaches to Async Identity Propagation
+            </div>
+            <div class="card-body">
+                <p class="mb-3 text-muted">Time-anchored validation (this exercise) is one of several patterns. Each trades off security, complexity, and coupling differently.</p>
+                <div class="d-flex flex-column gap-4">
+
+                    <div>
+                        <h6 class="fw-semibold mb-1">Option A — Long-lived async token</h6>
+                        <p class="text-muted small mb-1">Issue a second OBO token with a lifetime matching the message TTL (e.g., 24 hours) alongside or instead of the short-lived one.</p>
+                        <ul class="text-muted small mb-0">
+                            <li><strong>Pro:</strong> No changes to the consumer — standard lifetime validation works.</li>
+                            <li><strong>Con:</strong> A message stolen from the queue gives an attacker a 24-hour valid credential. Dead-letter queues often have long retention; leaked messages become leaked credentials.</li>
+                            <li><strong>When to use:</strong> Low-sensitivity workloads where message theft is not a realistic threat, or when operational simplicity is paramount.</li>
+                        </ul>
+                    </div>
+
+                    <div>
+                        <h6 class="fw-semibold mb-1">Option B — Clear identity data (no token)</h6>
+                        <p class="text-muted small mb-1">Skip the JWT entirely. Embed the identity fields directly in the message body as plain JSON — <code>userId</code>, <code>roles</code>, <code>timestamp</code>.</p>
+                        <ul class="text-muted small mb-0">
+                            <li><strong>Pro:</strong> No expiry problem. Dead simple to implement and consume.</li>
+                            <li><strong>Con:</strong> No cryptographic proof of origin. Any service (or attacker) that can publish to the queue can claim to be any user. The consumer has no way to verify the claims haven't been tampered with.</li>
+                            <li><strong>When to use:</strong> Only in fully trusted internal networks where queue access is itself the authorization boundary and message integrity is enforced at the transport layer (e.g., private VNET + managed identity on the sender).</li>
+                        </ul>
+                    </div>
+
+                    <div>
+                        <h6 class="fw-semibold mb-1">Option C — Self-signed data structure</h6>
+                        <p class="text-muted small mb-1">The originating service (OrdersApi) signs the identity payload with its own private key and embeds the signature alongside the claims in the message body — without a separate token issuer.</p>
+                        <ul class="text-muted small mb-0">
+                            <li><strong>Pro:</strong> No external dependency. Receiver verifies using OrdersApi's well-known public key. Expiry can be set to message TTL. Tamper-evident without a central authority.</li>
+                            <li><strong>Con:</strong> Key distribution — consumers must securely obtain and rotate the sender's public key. No standardised revocation. Competes with JWT (which is already a self-signed structure with a standard library ecosystem).</li>
+                            <li><strong>When to use:</strong> Service mesh scenarios where each service has a certificate identity (mTLS), and the message signature is just an extension of that transport-level identity.</li>
+                        </ul>
+                    </div>
+
+                    <div>
+                        <h6 class="fw-semibold mb-1">Option D — Token signed by a trusted issuer (external IdP)</h6>
+                        <p class="text-muted small mb-1">Use an access token issued directly by Entra ID (or another IdP) on behalf of the user, embedded in the message. The consumer validates against the IdP's JWKS endpoint.</p>
+                        <ul class="text-muted small mb-0">
+                            <li><strong>Pro:</strong> Tokens are independently verifiable by any consumer with internet access. Standard OAuth2/OIDC tooling applies. Revocation via the IdP is possible.</li>
+                            <li><strong>Con:</strong> Requires the sender to hold a delegated token (refresh token or client credentials) at message-publish time. Token expiry is still a concern for long-lived queues — needs refresh logic or long-lived tokens. Creates a hard dependency on the IdP's availability.</li>
+                            <li><strong>When to use:</strong> Multi-tenant systems or federated architectures where the consumer doesn't share a signing key with the producer and must validate identity against an external source of truth.</li>
+                        </ul>
+                    </div>
+
+                    <div>
+                        <h6 class="fw-semibold mb-1">Option E — Refresh token held by the producer</h6>
+                        <p class="text-muted small mb-1">OrdersApi stores the user's OAuth2 refresh token and exchanges it for a fresh access token immediately before publishing each message.</p>
+                        <ul class="text-muted small mb-0">
+                            <li><strong>Pro:</strong> Consumer always receives a freshly issued, short-lived token. No time-anchoring complexity. Works with any standard JWT consumer.</li>
+                            <li><strong>Con:</strong> The producer must securely store refresh tokens per user — a significant credential management burden. Refresh tokens can be revoked by the user or IdP, breaking the pipeline silently. Introduces a synchronous IdP call in an otherwise async flow.</li>
+                            <li><strong>When to use:</strong> When you already have a robust token store (e.g., a cache backed by Azure Key Vault) and the IdP's token endpoint is highly available. Common in OAuth2 Authorization Code flows where a service acts on behalf of a user over time.</li>
+                        </ul>
+                    </div>
+
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

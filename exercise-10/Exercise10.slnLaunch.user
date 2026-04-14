@@ -1,0 +1,22 @@
+[
+  {
+    "Name": "All projects",
+    "Projects": [
+      {
+        "Path": "Web\\Web.csproj",
+        "Action": "Start",
+        "Profile": "https"
+      },
+      {
+        "Path": "OrdersApi\\OrdersApi.csproj",
+        "Action": "Start",
+        "Profile": "https"
+      },
+      {
+        "Path": "ReportsService\\ReportsService.csproj",
+        "Action": "Start",
+        "Profile": "https"
+      }
+    ]
+  }
+]

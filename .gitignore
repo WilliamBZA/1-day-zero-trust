@@ -1,0 +1,73 @@
+## Visual Studio / C# / .NET 10
+
+# Build output
+bin/
+obj/
+out/
+
+# NuGet
+*.nupkg
+*.snupkg
+.nuget/
+packages/
+!**/packages/build/
+project.lock.json
+project.fragment.lock.json
+artifacts/
+
+# Visual Studio files
+# .suo and .slnLaunch.user are tracked so multi-project startup works on fresh clone
+**/.vs/**
+!**/.vs/*/
+!**/.vs/*/v18/
+!**/.vs/*/v18/.suo
+*.user
+!*.slnLaunch.user
+*.userosscache
+*.userprefs
+*.pidb
+*.booproj
+
+# Rider
+.idea/
+*.sln.iml
+
+# Visual Studio Code
+.vscode/
+
+# MSBuild
+*.binlog
+
+# Test results
+TestResults/
+[Tt]est[Rr]esult*/
+*.trx
+*.coverage
+*.coveragexml
+coverage*/
+
+# Publish output
+publish/
+**/Properties/PublishProfiles/
+
+# Secrets / config overrides
+appsettings.Development.json
+appsettings.Local.json
+appsettings.*.local.json
+secrets.json
+*.pfx
+*.p12
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs
+*.log
+logs/
+
+# Temporary files
+*.tmp
+*.temp
+~$*

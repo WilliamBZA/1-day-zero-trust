@@ -1,0 +1,50 @@
+﻿@{
+    ViewData["Title"] = "Authentication Demo";
+}
+
+<div class="row g-4">
+    <div class="col-lg-6">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body">
+                <h2 class="h4">Username/Password + Cookie Auth</h2>
+                <p class="mb-2">Use form login for interactive MVC pages.</p>
+                <ul>
+                    <li>Demo users: <code>alice</code> / <code>Pass123$</code></li>
+                    <li>Demo users: <code>bob</code> / <code>Pass123$</code></li>
+                </ul>
+                <a asp-controller="Account" asp-action="Login" class="btn btn-primary">Login</a>
+                <a asp-controller="Account" asp-action="Profile" class="btn btn-outline-secondary">Profile</a>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-6">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body">
+                <h2 class="h4">OpenID Connect Login</h2>
+                <p class="mb-3">Challenge the OpenID provider and return with an authenticated session.</p>
+                <a asp-controller="Account" asp-action="OpenIdLogin" class="btn btn-success">Login with OpenID Connect</a>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12">
+        <div class="card shadow-sm">
+            <div class="card-body">
+                <h2 class="h4">JWT Token Flow (API)</h2>
+                <p class="mb-2">Issue a JWT token using username/password, then call a protected endpoint.</p>
+                <a asp-controller="Home" asp-action="JwtBrowser" class="btn btn-primary mb-3">Open Browser JWT Demo</a>
+<pre class="bg-light p-3 border rounded"><code>POST /api/auth/token
+Content-Type: application/json
+
+{
+  "username": "alice",
+  "password": "Pass123$"
+}
+
+GET /api/auth/me
+Authorization: Bearer &lt;access_token&gt;</code></pre>
+            </div>
+        </div>
+    </div>
+</div>

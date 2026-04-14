@@ -1,0 +1,78 @@
+@{
+    ViewData["Title"] = "Passkey Login";
+}
+
+<h1 class="h3 mb-4">Login with a Passkey</h1>
+
+<div class="card shadow-sm mb-4">
+    <div class="card-body">
+        <p>
+            Authenticate using a previously registered passkey. On success the server issues a
+            <strong>JWT</strong> — the same token format used in Exercise 2 — so you can call
+            the Orders API directly without a username/password.
+        </p>
+        <div class="mb-3">
+            <label for="username" class="form-label">Username (hint only)</label>
+            <input type="text" class="form-control" id="username" placeholder="alice or bob" />
+        </div>
+        <button class="btn btn-success" id="loginBtn">Login with passkey</button>
+        <div id="statusMsg" class="mt-3"></div>
+    </div>
+</div>
+
+<div id="tokenSection" class="d-none">
+    <div class="card shadow-sm mb-4">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <span>Your JWT — issued after passkey authentication</span>
+        </div>
+        <div class="card-body">
+            <textarea class="form-control font-monospace small" rows="5" id="rawToken" readonly></textarea>
+            <div class="mt-2 d-flex gap-2">
+                <button class="btn btn-sm btn-outline-secondary"
+                        onclick="navigator.clipboard.writeText(document.getElementById('rawToken').value)">
+                    Copy token
+                </button>
+                <a class="btn btn-sm btn-primary" id="jwtIoLink" href="#" target="_blank" rel="noopener">
+                    View on jwt.io ↗
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm">
+        <div class="card-header">Try the Orders API</div>
+        <div class="card-body">
+            <p>Copy the token above and paste it into:</p>
+<pre class="bg-light p-3 border rounded"><code>GET https://localhost:7502/orders
+Authorization: Bearer &lt;paste token here&gt;
+
+GET https://localhost:7502/orders/me
+Authorization: Bearer &lt;paste token here&gt;</code></pre>
+            <p class="mb-0 text-muted small">
+                alice (Admin) can call both endpoints. bob (User) can only call <code>/orders/me</code>.
+            </p>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script type="module">
+        import { loginPasskey } from '/js/passkey.js';
+
+        document.getElementById('loginBtn').addEventListener('click', async () => {
+            const username = document.getElementById('username').value.trim();
+            const status   = document.getElementById('statusMsg');
+
+            try {
+                const token = await loginPasskey(username);
+                status.innerHTML = '';
+                document.getElementById('rawToken').value = token.accessToken;
+                document.getElementById('jwtIoLink').href =
+                    `https://jwt.io/#debugger-io?token=${token.accessToken}`;
+                document.getElementById('tokenSection').classList.remove('d-none');
+            } catch (err) {
+                status.innerHTML = `<div class="alert alert-danger">Error: ${err.message}</div>`;
+            }
+        });
+    </script>
+}

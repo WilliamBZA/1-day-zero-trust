@@ -1,0 +1,104 @@
+﻿@{
+    ViewData["Title"] = "JWT Browser Demo";
+}
+
+<div class="card shadow-sm">
+    <div class="card-body">
+        <h1 class="h3 mb-3">JWT Browser Demo</h1>
+        <p class="text-muted mb-4">
+            Click the button to request a token using demo credentials, then call the JWT-protected endpoint.
+        </p>
+
+        <div class="d-flex flex-wrap gap-2 mb-3">
+            <button id="RunJwtFlowButton" type="button" class="btn btn-primary">Run JWT Flow</button>
+            <button id="ClearOutputButton" type="button" class="btn btn-outline-secondary">Clear Output</button>
+        </div>
+
+        <div class="alert alert-light border mb-3" role="status">
+            <strong>Demo user:</strong> <code>alice</code> / <code>Pass123$</code>
+        </div>
+
+        <h2 class="h5">Output</h2>
+        <pre id="JwtOutput" class="bg-light border rounded p-3 mb-0" style="min-height: 220px; white-space: pre-wrap;"></pre>
+    </div>
+</div>
+
+@section Scripts
+{
+    <script>
+        (() => {
+            const runButton = document.getElementById("RunJwtFlowButton");
+            const clearButton = document.getElementById("ClearOutputButton");
+            const output = document.getElementById("JwtOutput");
+
+            function append(message) {
+                const timestamp = new Date().toISOString();
+                output.textContent += `[${timestamp}] ${message}\n`;
+            }
+
+            function clear() {
+                output.textContent = "";
+            }
+
+            async function runJwtFlow() {
+                runButton.disabled = true;
+                append("Requesting access token...");
+
+                try {
+                    const tokenResponse = await fetch("/api/auth/token", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            username: "alice",
+                            password: "Pass123$"
+                        })
+                    });
+
+                    if (!tokenResponse.ok) {
+                        append(`Token request failed: ${tokenResponse.status}`);
+                        return;
+                    }
+
+                    const tokenPayload = await tokenResponse.json();
+                    const accessToken = tokenPayload.accessToken;
+
+                    if (!accessToken) {
+                        append("No access token in response.");
+                        return;
+                    }
+
+                    append("Token received. Calling /api/auth/me-jwt...");
+
+                    const meResponse = await fetch("/api/auth/me-jwt", {
+                        headers: { Authorization: `Bearer ${accessToken}` }
+                    });
+
+                    append(`Protected endpoint status: ${meResponse.status}`);
+
+                    const mePayloadText = await meResponse.text();
+                    if (!mePayloadText) {
+                        append("No response body.");
+                        return;
+                    }
+
+                    try {
+                        const mePayload = JSON.parse(mePayloadText);
+                        append("Response body:");
+                        append(JSON.stringify(mePayload, null, 2));
+                    } catch {
+                        append("Response body (non-JSON):");
+                        append(mePayloadText);
+                    }
+                } catch (error) {
+                    append(`Request failed: ${error}`);
+                } finally {
+                    runButton.disabled = false;
+                }
+            }
+
+            runButton.addEventListener("click", runJwtFlow);
+            clearButton.addEventListener("click", clear);
+            append("Ready.");
+        })();
+    </script>
+}

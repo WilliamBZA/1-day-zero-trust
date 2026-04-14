@@ -1,0 +1,61 @@
+@model IReadOnlyList<Web.Services.IssuedToken>
+@{
+	ViewData["Title"] = "Token Ledger";
+}
+
+<h1 class="h3 mb-4">Token Ledger</h1>
+
+<p class="text-muted">
+	All non-expired JWTs issued by this server. Revoking a token causes OrdersApi to reject it
+	even though the signature is still valid — this is the point of exercise 6.
+</p>
+
+@if (!Model.Any())
+{
+	<div class="alert alert-secondary">No tokens issued yet. Browse to JWT Browser or Orders to generate one.</div>
+}
+else
+{
+	<div class="table-responsive">
+		<table class="table table-bordered table-hover align-middle">
+			<thead class="table-dark">
+				<tr>
+					<th>JTI</th>
+					<th>User</th>
+					<th>Issued (UTC)</th>
+					<th>Expires (UTC)</th>
+					<th></th>
+				</tr>
+			</thead>
+			<tbody>
+				@foreach (var token in Model)
+				{
+					bool hasJti = token.Jti.Length == 36; @* Guid format *@
+					<tr>
+						<td class="font-monospace small">@(hasJti ? token.Jti : "(no jti)")</td>
+						<td>@token.Username</td>
+						<td class="text-nowrap">@token.IssuedAt.ToString("HH:mm:ss")</td>
+						<td class="text-nowrap">@token.ExpiresAt.ToString("HH:mm:ss")</td>
+						<td>
+							@if (hasJti)
+							{
+								<form asp-action="Revoke" method="post" class="d-inline">
+									@Html.AntiForgeryToken()
+									<input type="hidden" name="jti" value="@token.Jti" />
+									<button type="submit" class="btn btn-sm btn-danger"
+											onclick="return confirm('Revoke token for @token.Username?')">
+										Revoke
+									</button>
+								</form>
+							}
+							else
+							{
+								<span class="text-muted small">—</span>
+							}
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+}

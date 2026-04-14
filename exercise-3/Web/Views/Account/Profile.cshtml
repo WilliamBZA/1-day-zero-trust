@@ -1,0 +1,28 @@
+@{
+    ViewData["Title"] = "Profile";
+
+    var DisplayName = User.Identity?.Name
+        ?? User.FindFirst("preferred_username")?.Value
+        ?? User.FindFirst("name")?.Value
+        ?? User.FindFirst("sub")?.Value
+        ?? "unknown";
+}
+
+<div class="card shadow-sm">
+    <div class="card-body">
+        <h1 class="h4">Authenticated Profile</h1>
+        <p class="mb-3">This page is protected by cookie authentication.</p>
+
+        <div class="mb-3">
+            <strong>Name:</strong> @DisplayName
+        </div>
+
+        <h2 class="h5">Claims</h2>
+        <ul class="list-group list-group-flush">
+            @foreach (var claim in User.Claims)
+            {
+                <li class="list-group-item px-0"><code>@claim.Type</code> = <span>@claim.Value</span></li>
+            }
+        </ul>
+    </div>
+</div>
