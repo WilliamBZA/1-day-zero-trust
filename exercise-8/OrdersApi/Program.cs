@@ -9,6 +9,8 @@ using OrdersApi.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.AddServiceDefaults();
+
 var keyStore = new KeyStore(builder.Configuration);
 builder.Services.AddSingleton(keyStore);
 
@@ -27,7 +29,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 			//
 			// HINT 1 — Replace IssuerSigningKey (singular) with IssuerSigningKeys
 			//           (plural) and assign keyStore.AllKeys.
-			// HINT 3 — See solutions/exercise-8/ for the full implementation.
+			// HINT 2 — See solutions/exercise-8/ for the full implementation.
 			//
 			// YOUR CODE STARTS HERE ↓
 			IssuerSigningKey         = new SymmetricSecurityKey(
@@ -54,6 +56,8 @@ builder.Services.AddSingleton<OboTokenService>();
 builder.Services.AddSingleton<RevokedTokenStore>();
 
 var app = builder.Build();
+
+app.MapDefaultEndpoints();
 
 app.UseAuthentication();
 app.UseAuthorization();

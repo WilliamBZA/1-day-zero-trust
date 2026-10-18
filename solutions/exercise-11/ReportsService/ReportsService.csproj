@@ -8,8 +8,9 @@
 
   <ItemGroup>
     <ProjectReference Include="..\SecurityHelper\SecurityHelper.csproj" />
+    <ProjectReference Include="..\ServiceDefaults\ServiceDefaults.csproj" />
     <ProjectReference Include="..\..\..\AzureServiceBusHelper\AzureServiceBusHelper.csproj" />
-    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.3" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.12" />
   </ItemGroup>
 
 </Project>

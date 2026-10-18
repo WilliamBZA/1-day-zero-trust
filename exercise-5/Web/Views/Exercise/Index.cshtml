@@ -1,0 +1,310 @@
+@inject Microsoft.Extensions.Configuration.IConfiguration Config
+@{
+	ViewData["Title"] = "Exercise 5";
+
+	// Live progress needs the admin-only Verify/Status; everyone else gets the sign-in note.
+	var IsAdmin = User.IsInRole("Admin");
+
+	// Links follow the ports this copy runs on, so the exercise and solution apps can share this text.
+	var WebUrl = $"{Context.Request.Scheme}://{Context.Request.Host}";
+	var OrdersApiUrl = (Config["services:ordersapi:https:0"] ?? $"https://localhost:{(Context.Request.Host.Port ?? 443) + 1}").TrimEnd('/');
+	var ReportsUrl = (Config["services:reportsservice:https:0"] ?? $"https://localhost:{(Context.Request.Host.Port ?? 443) + 2}").TrimEnd('/');
+}
+
+<div class="of-page-head">
+	<div>
+		<h1>Exercise 5 &mdash; On-Behalf-Of token propagation</h1>
+		<p>Topic 5 · Establishing identity everywhere</p>
+	</div>
+	<div class="of-page-head-actions align-items-center">
+		<a asp-controller="Verify" asp-action="Index" class="btn btn-primary">Check my progress</a>
+		<span class="of-chip of-chip--neutral">3 TODOs</span>
+	</div>
+</div>
+
+<div class="of-callout of-callout--brand mb-4">
+	<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5" /><path d="M12 8h.01" /></svg></span>
+	<div>
+		<p class="mb-2">A third service joins: the <strong>Reports Service</strong> keeps an audit log of who read the orders. When alice calls <code>GET /orders</code>, the Orders API publishes a message to Azure Service Bus, and the Reports Service picks it up later. Nothing on that path knows who alice is — the message is just data, and anyone who can write to the queue can claim to be anyone.</p>
+		<p class="mb-0">You will have the Orders API mint an <strong>On-Behalf-Of (OBO) token</strong> — a short-lived JWT that carries alice's identity, names the Orders API as the actor, and is valid only for the Reports audience — and have the Reports Service validate it before it records anything.</p>
+	</div>
+</div>
+
+<div class="row g-4 mb-4">
+	<div class="col-lg-7">
+		<div class="of-card h-100">
+			<div class="of-card-head">
+				<div>
+					<h2>Before you start</h2>
+					<p>Open, run, sign in.</p>
+				</div>
+			</div>
+			<div class="of-card-body">
+				<ol class="ps-3 mb-0">
+					<li class="mb-1">Open <code>exercise-5/Exercise5.slnx</code> in Visual Studio (or VS Code / Rider).</li>
+					<li class="mb-1">Set <strong>AppHost</strong> as the startup project and run it (F5), or <code>dotnet run --project exercise-5/AppHost</code>. The Aspire dashboard lists every service; the URLs are also on the right.</li>
+					<li class="mb-1">Demo accounts: <code>alice</code> / <code>Pass123$</code> (Admin) and <code>bob</code> / <code>Pass123$</code> (User).</li>
+					<li class="mb-1">First time only: trust the HTTPS development certificate with <code>dotnet dev-certs https --trust</code>.</li>
+					<li class="mb-1">Paste the Azure Service Bus connection string you were given into <code>ServiceBus:ConnectionString</code> in both <code>OrdersApi/appsettings.json</code> and <code>ReportsService/appsettings.json</code>, replacing <code>&lt;your-connection-string&gt;</code>. The <code>orders-reported</code> queue is created on first run.</li>
+				</ol>
+				<p class="of-note">Before you change anything, sign in as alice and open <strong>Orders</strong>, then open the <a asp-controller="AuditLog" asp-action="Index">Audit log</a> under <strong>Workspace</strong>: the orders load, but the Audit log stays empty &mdash; nothing publishes a message yet. Every check below happens there; each TODO also shows a live status on this page, and <a asp-controller="Verify" asp-action="Index">Verify</a> gives the reasoning.</p>
+			</div>
+		</div>
+	</div>
+	<div class="col-lg-5">
+		<div class="of-card h-100">
+			<div class="of-card-head">
+				<div>
+					<h2>Services</h2>
+					<p>Where this copy of the exercise is running.</p>
+				</div>
+			</div>
+			<table class="of-deftable">
+				<tbody>
+					<tr><th>Web</th><td><code>@(WebUrl)</code></td></tr>
+					<tr><th>Orders API</th><td><code>@(OrdersApiUrl)</code></td></tr>
+					<tr><th>Reports Service</th><td><code>@(ReportsUrl)</code></td></tr>
+					<tr><th>Projects</th><td><code>Web</code> <code>OrdersApi</code> <code>ReportsService</code></td></tr>
+				</tbody>
+			</table>
+		</div>
+	</div>
+</div>
+
+<div class="of-section-head">
+	<h2>TODOs</h2>
+	<div class="d-flex flex-wrap gap-1"><a class="of-chip of-chip--neutral text-decoration-none" href="#todo-1">1</a><a class="of-chip of-chip--neutral text-decoration-none" href="#todo-2">2</a><a class="of-chip of-chip--neutral text-decoration-none" href="#todo-3">3</a></div>
+	<span id="ProgressReconnecting" class="of-chip of-chip--neutral ms-auto" hidden>Reconnecting&hellip;</span>
+	<span id="ProgressNote" class="of-note m-0 ms-auto" hidden="@(IsAdmin ? "hidden" : null)"><a href="@Url.Action("Login", "Account", new { ReturnUrl = Url.Action("Index", "Exercise") })">Sign in as alice</a> to see live progress.</span>
+</div>
+
+<div class="of-card mb-3" id="todo-1">
+	<div class="of-card-head">
+		<span class="of-chip">TODO 1</span>
+		<div>
+			<h3>Build the OBO token</h3>
+			<p><code>OrdersApi/Services/OboTokenService.cs</code></p>
+		</div>
+		<div class="ms-auto d-flex align-items-center gap-2" data-progress="1" hidden>
+			<span class="of-status of-status--pending" data-progress-pill>Checking&hellip;</span>
+			<a class="small" asp-controller="Verify" asp-action="Index" asp-fragment="todo-1">Why?</a>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<p class="mb-2"><strong>Goal.</strong> Implement <code>CreateOboToken</code>: a short-lived JWT that carries the caller's identity to the Reports Service, names this service as the actor, and is scoped to the Reports audience so it cannot be replayed against the Orders API.</p>
+		<p class="mb-1 mt-3"><strong>Hints</strong></p>
+		<ul class="mb-3">
+			<li>Read <code>Jwt:SigningKey</code>, <code>Jwt:Issuer</code>, <code>OboToken:Audience</code> and <code>OboToken:ExpirationMinutes</code> (parse it to <code>int</code>) from <code>_config</code>.</li>
+			<li>Claims: <code>sub</code> = <code>user.FindFirstValue(ClaimTypes.NameIdentifier) ?? user.Identity!.Name</code>; one <code>ClaimTypes.Role</code> claim per role on the user; and <code>act</code> = <code>&quot;orders-api&quot;</code>.</li>
+			<li>Build a <code>JwtSecurityToken</code> with the issuer, the OBO audience, the claims, <code>expires: DateTime.UtcNow.AddMinutes(...)</code> and <code>new SigningCredentials(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(signingKey)), SecurityAlgorithms.HmacSha256)</code>.</li>
+			<li>Return <code>new JwtSecurityTokenHandler().WriteToken(jwt)</code>. You need usings for <code>System.IdentityModel.Tokens.Jwt</code>, <code>System.Text</code> and <code>Microsoft.IdentityModel.Tokens</code>.</li>
+		</ul>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+			<div><strong>Expected result.</strong> It compiles and returns a signed JWT, but nothing calls it yet &mdash; no visible change until TODO 2. Once TODO 2 calls it, the <em>User token</em> column of a new <a asp-controller="AuditLog" asp-action="Index">Audit log</a> row reads audience <strong>ReportService</strong>, act <strong>orders-api</strong> and an expiry about five minutes ahead. If TODO 2 is already in place and this one is not, the Orders page itself reads <em>The Orders API failed (500) &middot; NotImplementedException &mdash; TODO 1</em>.</div>
+		</div>
+	</div>
+</div>
+
+<div class="of-card mb-3" id="todo-2">
+	<div class="of-card-head">
+		<span class="of-chip">TODO 2</span>
+		<div>
+			<h3>Publish the audit message</h3>
+			<p><code>OrdersApi/Endpoints/OrdersEndpoints.cs</code></p>
+		</div>
+		<div class="ms-auto d-flex align-items-center gap-2" data-progress="2" hidden>
+			<span class="of-status of-status--pending" data-progress-pill>Checking&hellip;</span>
+			<a class="small" asp-controller="Verify" asp-action="Index" asp-fragment="todo-2">Why?</a>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<p class="mb-2"><strong>Goal.</strong> In <code>GetAllOrders</code>, after <code>var orders = OrderStore.All</code>, mint an OBO token and publish a <code>ReportsMessage</code> to Service Bus.</p>
+		<p class="mb-1 mt-3"><strong>Hints</strong></p>
+		<ul class="mb-3">
+			<li><code>var oboToken = oboTokenService.CreateOboToken(user);</code></li>
+			<li>Create a <code>ReportsMessage</code> with <code>EventType = &quot;OrdersQueried&quot;</code>, <code>QueriedBy = user.Identity!.Name!</code>, <code>OrderCount = orders.Count()</code>, <code>Timestamp = DateTime.UtcNow.ToString(&quot;o&quot;)</code> and <code>OboToken = oboToken</code>.</li>
+			<li>Serialize it with <code>JsonSerializer.Serialize(...)</code> and wrap it in <code>new ServiceBusMessage(json) { ContentType = &quot;application/json&quot; }</code>.</li>
+			<li><code>await sender.SendMessageAsync(busMessage);</code> then log <code>&quot;Published ReportsMessage for user={User}&quot;</code>.</li>
+		</ul>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+			<div><strong>Expected result.</strong> Viewing <strong>Orders</strong> as alice publishes a message: a new row &ldquo;Viewed 6 orders&rdquo; appears in the <a asp-controller="AuditLog" asp-action="Index">Audit log</a>. The Reports Service fails on it with <code>NotImplementedException</code> &mdash; that is TODO 3 &mdash; so the row stays <em>Pending</em> while the broker redelivers it and then reads <em>Rejected &middot; Processing failed repeatedly (MaxDeliveryCountExceeded)</em> with the note &ldquo;the Reports Service threw NotImplementedException &mdash; TODO 3&rdquo;.</div>
+		</div>
+	</div>
+</div>
+
+<div class="of-card mb-3" id="todo-3">
+	<div class="of-card-head">
+		<span class="of-chip">TODO 3</span>
+		<div>
+			<h3>Validate the OBO token and record the report</h3>
+			<p><code>ReportsService/Worker.cs</code></p>
+		</div>
+		<div class="ms-auto d-flex align-items-center gap-2" data-progress="3" hidden>
+			<span class="of-status of-status--pending" data-progress-pill>Checking&hellip;</span>
+			<a class="small" asp-controller="Verify" asp-action="Index" asp-fragment="todo-3">Why?</a>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<p class="mb-2"><strong>Goal.</strong> In <code>ProcessMessageAsync</code>, validate the OBO token in every message before recording it. A message whose token is forged, expired, or issued for another audience must be dead-lettered, never processed.</p>
+		<p class="mb-1 mt-3"><strong>Hints</strong></p>
+		<ul class="mb-3">
+			<li>Deserialize the body: <code>JsonSerializer.Deserialize&lt;ReportsMessage&gt;(args.Message.Body.ToString(), new JsonSerializerOptions { PropertyNameCaseInsensitive = true })</code>. If it is <code>null</code>, dead-letter with <code>&quot;InvalidBody&quot;</code> and return.</li>
+			<li>Validate with <code>new JwtSecurityTokenHandler().ValidateToken(msg.OboToken, _validationParams, out _)</code> inside <code>try</code> / <code>catch (SecurityTokenException ex)</code>. On failure, log a warning, call <code>args.DeadLetterMessageAsync(args.Message, &quot;InvalidOboToken&quot;, ex.Message)</code> and return.</li>
+			<li>From the returned principal read <code>sub</code> (<code>ClaimTypes.NameIdentifier</code>, falling back to <code>&quot;sub&quot;</code>), the role claims and <code>act</code>, and log <code>&quot;OBO token valid — sub={Sub} roles=[{Roles}] act={Act}&quot;</code>.</li>
+			<li>Store the entry: <code>_store.Add(new ReportEntry(msg.QueriedBy, msg.OrderCount, msg.Timestamp, principal.Claims.Select(c =&gt; $&quot;{c.Type}={c.Value}&quot;).ToList()))</code>, then <code>await args.CompleteMessageAsync(args.Message)</code>.</li>
+		</ul>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+			<div><strong>Expected result.</strong> In the <a asp-controller="AuditLog" asp-action="Index">Audit log</a> alice's row reads <strong>Verified</strong>. <strong>Try on the Orders API</strong> on that row answers <em>Rejected: audience &lsquo;ReportService&rsquo; is not &lsquo;OrdersAPI&rsquo;</em>, and the <strong>Forged user token</strong> test event is <em>Rejected &middot; User token not valid (InvalidOboToken)</em>, with the signature failure in its description.</div>
+		</div>
+	</div>
+</div>
+
+<div class="of-section-head mt-4"><h2>Validate</h2></div>
+
+<div class="of-card mb-3">
+	<div class="of-card-head"><div><h3>Trigger the audit event</h3></div></div>
+	<div class="of-card-body">
+		<ol class="ps-3 mb-3">
+			<li class="mb-1">Sign in as <code>alice</code> and open <strong>Orders</strong>. Each view asks the Orders API for the orders and, once TODOs 1 and 2 are done, publishes one audit message.</li>
+			<li class="mb-1">Open the <a asp-controller="AuditLog" asp-action="Index">Audit log</a>. A new row &ldquo;Viewed 6 orders&rdquo; appears; its <em>User token</em> column shows the audience, the acting service and the expiry read from the published message.</li>
+		</ol>
+		<p class="mb-3">Prefer the terminal? Call the API directly:</p>
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				PowerShell
+			</div>
+<pre><code>$Body  = @@{ username = 'alice'; password = 'Pass123$' } | ConvertTo-Json
+$Token = (Invoke-RestMethod -Method Post @(WebUrl)/api/auth/token -ContentType 'application/json' -Body $Body).accessToken
+
+curl.exe -sk @(OrdersApiUrl)/orders -H &quot;Authorization: Bearer $Token&quot;   # 200, six orders; one message published</code></pre>
+		</div>
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				Bash
+			</div>
+<pre><code>TOKEN=$(curl -sk -X POST @(WebUrl)/api/auth/token -H &quot;Content-Type: application/json&quot; \
+  -d '{&quot;username&quot;:&quot;alice&quot;,&quot;password&quot;:&quot;Pass123$&quot;}' | sed -E 's/.*&quot;accessToken&quot;:&quot;([^&quot;]+)&quot;.*/\1/')
+
+curl -sk @(OrdersApiUrl)/orders -H &quot;Authorization: Bearer $TOKEN&quot;        # 200, six orders; one message published</code></pre>
+		</div>
+	</div>
+</div>
+
+<div class="of-card mb-3">
+	<div class="of-card-head"><div><h3>Check the audit log</h3></div></div>
+	<div class="of-card-body">
+		<p class="mb-3">The row's delivery status is <em>Pending</em> for a moment and then <strong>Verified</strong> once TODO 3 is done. Read its token column: audience <code>ReportService</code> &mdash; <strong>not</strong> <code>OrdersAPI</code> &mdash; and act <code>orders-api</code>; the expiry is about five minutes after the call, because the OBO token lives only as long as the hand-off needs. The Reports Service's own record of the message is at <code>@(ReportsUrl)/reports</code>:</p>
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				Shell
+			</div>
+<pre><code>curl -sk @(ReportsUrl)/reports</code></pre>
+		</div>
+		<ul class="ps-3 mb-3">
+			<li class="mb-1"><code>queriedBy</code> is <code>alice</code> and <code>orderCount</code> is <code>6</code>.</li>
+			<li class="mb-1">The claims include <code>sub=alice</code> (as the name-identifier claim), <code>act=orders-api</code> and <code>aud=ReportService</code> — <strong>not</strong> <code>OrdersAPI</code>.</li>
+			<li class="mb-1"><code>exp</code> is about five minutes after the call: the OBO token lives only as long as the hand-off needs.</li>
+		</ul>
+	</div>
+</div>
+
+<div class="of-card mb-3">
+	<div class="of-card-head"><div><h3>The OBO token cannot be replayed</h3></div></div>
+	<div class="of-card-body">
+		<p class="mb-3">The Orders API only accepts tokens whose audience is <code>OrdersAPI</code>, so an OBO token stolen from the queue is useless against it. The Audit log lets you try exactly that:</p>
+		<ol class="ps-3 mb-3">
+			<li class="mb-1">Click <strong>Try on the Orders API</strong> on the row. The Orders API validates the message's token the way it validates every request and answers <em>Rejected: audience &lsquo;ReportService&rsquo; is not &lsquo;OrdersAPI&rsquo;</em> right in the row.</li>
+			<li class="mb-1">Use <strong>Send test event &rarr; Forged user token</strong>: a complete token signed with a key the Reports Service does not hold. Expected: <em>Rejected &middot; User token not valid (InvalidOboToken)</em>, with the signature failure in the row's description.</li>
+		</ol>
+		<p class="mb-0">With TODO 3 missing the forged token is not judged at all: the message ends <em>Processing failed repeatedly</em> instead.</p>
+	</div>
+</div>
+
+<div class="of-callout mb-3">
+	<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+	<div><strong>Finished?</strong> All three TODO chips above read <strong>Done</strong>. <a asp-controller="Verify" asp-action="Index">Verify</a> explains each status.</div>
+</div>
+
+<div class="of-callout mt-4">
+	<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4" /><path d="m11 12 9-9" /><path d="m17 6 3 3" /></svg></span>
+	<div><strong>Stuck?</strong> The finished code is in <code>solutions/exercise-5/</code> &mdash; open <code>Exercise5-Solution.slnx</code>. Its Exercise page shows each answer with an explanation.</div>
+</div>
+
+@section Scripts {
+	@if (IsAdmin)
+	{
+	<script>
+		// Live status chips on the TODO cards. A signed-in admin polls Verify/Status;
+		// if the session turns out not to be one (expired cookie), the sign-in note
+		// takes over and polling stops.
+		(() => {
+			const StatusUrl = "@Url.Action("Status", "Verify")";
+			const PollMs    = 4000;
+
+			const Labels  = { done: "Done", notDone: "Not done", unknown: "Cannot tell yet" };
+			const Classes = {
+				done:    "of-status of-status--paid",
+				notDone: "of-status text-danger-emphasis bg-danger-subtle border-danger-subtle",
+				unknown: "of-status of-status--pending"
+			};
+
+			const Note      = document.getElementById("ProgressNote");
+			const Reconnect = document.getElementById("ProgressReconnecting");
+			const Slots     = document.querySelectorAll("[data-progress]");
+
+			function Render(Todo) {
+				const Slot = document.querySelector("[data-progress='" + Todo.key + "']");
+				if (!Slot) {
+					return;
+				}
+
+				const Pill = Slot.querySelector("[data-progress-pill]");
+				Pill.className = Classes[Todo.state] || Classes.unknown;
+				Pill.textContent = Labels[Todo.state] || Labels.unknown;
+				Pill.title = Todo.detail;
+				Slot.hidden = false;
+			}
+
+			async function Poll() {
+				try {
+					const Response = await fetch(StatusUrl, {
+						headers: { "X-Requested-With": "XMLHttpRequest", "Accept": "application/json" },
+						credentials: "same-origin",
+						redirect: "manual"
+					});
+
+					const Json = (Response.headers.get("content-type") || "").includes("json");
+
+					if (Response.type === "opaqueredirect" || Response.status === 401 || Response.status === 403 || (Response.ok && !Json)) {
+						// Not signed in as an admin: no pills, one note, no more polling.
+						Reconnect.hidden = true;
+						Slots.forEach((Slot) => { Slot.hidden = true; });
+						Note.hidden = false;
+						return;
+					}
+
+					if (!Response.ok || !Json) {
+						throw new Error("status " + Response.status);
+					}
+
+					(await Response.json()).todos.forEach(Render);
+					Note.hidden = true;
+					Reconnect.hidden = true;
+				} catch {
+					Reconnect.hidden = false;
+				}
+
+				setTimeout(Poll, PollMs);
+			}
+
+			Poll();
+		})();
+	</script>
+	}
+}

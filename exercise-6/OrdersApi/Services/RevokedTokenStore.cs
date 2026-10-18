@@ -13,7 +13,7 @@ public sealed class RevokedTokenStore
     //
     // HINT 1 — Assign _store[jti] = expiry, then iterate _store.Keys and call
     //           _store.TryRemove() for any entry whose expiry is in the past.
-    // HINT 3 — See solutions/exercise-6/ for the full implementation.
+    // HINT 2 — See solutions/exercise-6/ for the full implementation.
     //
     // YOUR CODE STARTS HERE ↓
     public void Revoke(string jti, DateTime expiry)
@@ -27,7 +27,7 @@ public sealed class RevokedTokenStore
     // GOAL: Report whether a given token ID has been revoked.
     //
     // HINT 1 — Check _store.ContainsKey(jti).
-    // HINT 3 — See solutions/exercise-6/ for the full implementation.
+    // HINT 2 — See solutions/exercise-6/ for the full implementation.
     //
     // YOUR CODE STARTS HERE ↓
     public bool IsRevoked(string jti)

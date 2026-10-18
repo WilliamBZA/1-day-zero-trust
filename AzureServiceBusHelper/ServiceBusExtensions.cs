@@ -15,6 +15,12 @@ public static class ServiceBusExtensions
         var options = GetOptions(configuration);
         RegisterCommon(services, options);
 
+        // The sender only provisions; emptying the queue is the consumer's call.
+        if (options.AutoProvision)
+        {
+            services.AddHostedService(sp => new StartupHostedService(CreateProvisioner(sp, options), purger: null));
+        }
+
         services.AddSingleton(sp =>
         {
             var client = sp.GetRequiredService<ServiceBusClient>();
@@ -31,14 +37,17 @@ public static class ServiceBusExtensions
         var options = GetOptions(configuration);
         RegisterCommon(services, options);
 
-        services.AddSingleton(sp =>
+        // Hosted services finish StartAsync before ApplicationStarted, where every Worker starts the processor,
+        // so the queue is empty before the first message is received.
+        if (options.AutoProvision || options.PurgeOnStart)
         {
-            var client = sp.GetRequiredService<ServiceBusClient>();
-            return client.CreateProcessor(options.QueueName, new ServiceBusProcessorOptions
-            {
-                MaxConcurrentCalls = options.MaxConcurrentCalls,
-            });
-        });
+            services.AddHostedService(sp => new StartupHostedService(
+                options.AutoProvision ? CreateProvisioner(sp, options) : null,
+                options.PurgeOnStart ? sp.GetRequiredService<ServiceBusPurger>() : null));
+        }
+
+        services.AddSingleton<ServiceBusProcessor>(sp => new PurgingServiceBusProcessor(
+            sp.GetRequiredService<ServiceBusClient>(), options, sp.GetRequiredService<ServiceBusPurger>()));
 
         return services;
     }
@@ -65,31 +74,35 @@ public static class ServiceBusExtensions
 
         services.AddSingleton(sp => new ServiceBusClient(options.ConnectionString));
 
-        if (options.AutoProvision)
-        {
-            services.AddHostedService(sp =>
-            {
-                var provisioner = new ServiceBusProvisioner(
-                    options,
-                    sp.GetRequiredService<ILogger<ServiceBusProvisioner>>());
-                return new ProvisioningHostedService(provisioner);
-            });
-        }
+        services.AddSingleton<ServiceBusPurger>();
     }
+
+    private static ServiceBusProvisioner CreateProvisioner(IServiceProvider sp, ServiceBusOptions options) =>
+        new(options, sp.GetRequiredService<ILogger<ServiceBusProvisioner>>());
 }
 
-file sealed class ProvisioningHostedService : IHostedService
+file sealed class StartupHostedService : IHostedService
 {
-    private readonly ServiceBusProvisioner _provisioner;
+    private readonly ServiceBusProvisioner? _provisioner;
+    private readonly ServiceBusPurger? _purger;
 
-    public ProvisioningHostedService(ServiceBusProvisioner provisioner)
+    public StartupHostedService(ServiceBusProvisioner? provisioner, ServiceBusPurger? purger)
     {
         _provisioner = provisioner;
+        _purger = purger;
     }
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        await _provisioner.EnsureQueueAsync(cancellationToken);
+        if (_provisioner is not null)
+        {
+            await _provisioner.EnsureQueueAsync(cancellationToken);
+        }
+
+        if (_purger is not null)
+        {
+            await _purger.PurgeAsync(cancellationToken);
+        }
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;

@@ -17,8 +17,14 @@ public sealed class EncryptionService
 		_keys = entries.ToDictionary(
 			e => e["Id"]!,
 			e => Convert.FromBase64String(e["Value"]!));
-		_activeKeyId = entries.First(e => e["IsActive"] == "true")["Id"]!;
+		_activeKeyId = entries.First(e => string.Equals(e["IsActive"], "true", StringComparison.OrdinalIgnoreCase))["Id"]!;
 	}
+
+	/// <summary>The id of the key new messages are encrypted with.</summary>
+	public string ActiveKeyId => _activeKeyId;
+
+	/// <summary>The ids of every key this service can decrypt with. Never the key material.</summary>
+	public IReadOnlyList<string> KeyIds => [.. _keys.Keys];
 
 	public (string KeyId, string Ciphertext) Encrypt(string plaintext)
 	{

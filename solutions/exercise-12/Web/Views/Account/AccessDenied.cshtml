@@ -1,7 +1,17 @@
 @{
-    ViewData["Title"] = "Access Denied";
+	ViewData["Title"] = "Access denied";
 }
 
-<div class="alert alert-danger" role="alert">
-    You are authenticated but not authorized to access this resource.
+<div class="of-card">
+	<div class="of-empty of-empty--danger">
+		<span class="of-empty-icon">
+			<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg>
+		</span>
+		<h2>You do not have access to this page</h2>
+		<p>You are signed in, but your account is not authorized for this resource. Ask an administrator if you think this is a mistake.</p>
+		<div class="d-flex flex-wrap gap-2 justify-content-center">
+			<a asp-controller="Home" asp-action="Index" class="btn btn-primary">Back to dashboard</a>
+			<a asp-controller="Account" asp-action="Profile" class="btn btn-outline-secondary">Check my claims</a>
+		</div>
+	</div>
 </div>

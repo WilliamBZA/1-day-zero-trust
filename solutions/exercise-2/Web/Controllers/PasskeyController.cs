@@ -4,54 +4,67 @@ using Fido2NetLib;
 using Fido2NetLib.Objects;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Web.Models.Passkey;
 using Web.Services;
 
 namespace Web.Controllers;
 
-public sealed class PasskeyController : Controller
+/// <summary>
+/// WebAuthn (passkey) ceremonies.
+/// Registration requires a signed-in session (password or SSO) and binds the new credential to
+/// that identity. Login is anonymous and ends in the same cookie session that
+/// <see cref="AccountController"/> issues after a password login.
+/// </summary>
+public sealed class PasskeyController(
+	Fido2                  Fido2,
+	PasskeyCredentialStore CredentialStore) : Controller
 {
-	private readonly Fido2                  _fido2;
-	private readonly PasskeyCredentialStore _credentialStore;
-	private readonly DemoUserStore          _userStore;
-
-	public PasskeyController(
-		Fido2                  fido2,
-		PasskeyCredentialStore credentialStore,
-		DemoUserStore          userStore)
-	{
-		_fido2           = fido2;
-		_credentialStore = credentialStore;
-		_userStore       = userStore;
-	}
-
-	// ── Views ──────────────────────────────────────────────────────────────
-
-	[HttpGet]
-	public IActionResult Register() => View();
-
-	[HttpGet]
-	public IActionResult Login() => View();
+	private const string RegistrationOptionsKey = "passkey.reg.options";
+	private const string AssertionOptionsKey    = "passkey.auth.options";
 
 	// ── Registration ───────────────────────────────────────────────────────
 
-	[HttpPost]
-	public IActionResult RegisterBegin([FromBody] PasskeyRegisterBeginRequest request)
+	/// <summary>
+	/// Shown straight after a first password or SSO login when the user has no passkey yet,
+	/// and reachable from the navigation at any time to add another one.
+	/// </summary>
+	[Authorize]
+	[HttpGet]
+	public IActionResult Register(string? ReturnUrl = null)
 	{
-		byte[] userHandle = Encoding.UTF8.GetBytes(request.Username);
+		string Username = User.Identity!.Name!;
 
-		var user = new Fido2User
+		return View(new PasskeyRegisterViewModel
 		{
-			Id          = userHandle,
-			Name        = request.Username,
-			DisplayName = request.Username
+			Username        = Username,
+			ReturnUrl       = SafeReturnUrl(ReturnUrl),
+			RegisteredCount = CredentialStore.GetForUser(Username).Count
+		});
+	}
+
+	/// <summary>
+	/// Issue a registration challenge for the signed-in user. The username comes from the
+	/// session cookie, never from the request, so a passkey can only be added to your own account.
+	/// </summary>
+	[Authorize]
+	[HttpPost]
+	public IActionResult RegisterBegin()
+	{
+		string Username = User.Identity!.Name!;
+
+		Fido2User FidoUser = new()
+		{
+			Id          = Encoding.UTF8.GetBytes(Username),
+			Name        = Username,
+			DisplayName = Username
 		};
 
-		var options = _fido2.RequestNewCredential(new RequestNewCredentialParams
+		CredentialCreateOptions Options = Fido2.RequestNewCredential(new RequestNewCredentialParams
 		{
-			User               = user,
-			ExcludeCredentials = [],
+			User               = FidoUser,
+			ExcludeCredentials = [.. CredentialStore.GetForUser(Username).Select(Credential => new PublicKeyCredentialDescriptor(Credential.CredentialId))],
 			AuthenticatorSelection = new AuthenticatorSelection
 			{
 				ResidentKey      = ResidentKeyRequirement.Required,
@@ -59,91 +72,109 @@ public sealed class PasskeyController : Controller
 			}
 		});
 
-		HttpContext.Session.SetString("passkey.reg.options", options.ToJson());
+		HttpContext.Session.SetString(RegistrationOptionsKey, Options.ToJson());
 
-		return Ok(options);
+		return Ok(Options);
 	}
 
 	/// <summary>
-	/// Validate the attestation response and store the new credential.
+	/// Validate the attestation response and store the new credential together with the
+	/// identity (username + roles) of the current session.
 	/// </summary>
+	[Authorize]
 	[HttpPost]
-	public async Task<IActionResult> RegisterComplete(
-		[FromBody] AuthenticatorAttestationRawResponse attestationResponse)
+	public async Task<IActionResult> RegisterComplete([FromBody] AuthenticatorAttestationRawResponse AttestationResponse)
 	{
-		var options = CredentialCreateOptions.FromJson(
-			HttpContext.Session.GetString("passkey.reg.options")!);
+		string                Username = User.Identity!.Name!;
+		IReadOnlyList<string> Roles    = [.. User.FindAll(ClaimTypes.Role).Select(Claim => Claim.Value)];
 
-		var result = await _fido2.MakeNewCredentialAsync(new MakeNewCredentialParams
+		string? StoredOptions = HttpContext.Session.GetString(RegistrationOptionsKey);
+		if (StoredOptions is null)
+			return BadRequest("No passkey registration in progress.");
+
+		CredentialCreateOptions Options = CredentialCreateOptions.FromJson(StoredOptions);
+
+		RegisteredPublicKeyCredential Result = await Fido2.MakeNewCredentialAsync(new MakeNewCredentialParams
 		{
-			AttestationResponse               = attestationResponse,
-			OriginalOptions                   = options,
-			IsCredentialIdUniqueToUserCallback = async (args, ct) =>
-				!_credentialStore.CredentialExists(args.CredentialId)
+			AttestationResponse                = AttestationResponse,
+			OriginalOptions                    = Options,
+			IsCredentialIdUniqueToUserCallback = (Args, _) => Task.FromResult(!CredentialStore.CredentialExists(Args.CredentialId))
 		}, HttpContext.RequestAborted);
 
-		_credentialStore.Store(options.User.Name!, result.Id,
-							   result.PublicKey, result.SignCount);
+		CredentialStore.Store(Username, Roles, Result.Id, Result.PublicKey, Result.SignCount);
 
 		return Ok("Passkey registered successfully.");
 	}
 
 	// ── Authentication ─────────────────────────────────────────────────────
 
+	/// <summary>
+	/// Start a usernameless (discoverable-credential) login. The browser lets the user pick
+	/// any passkey registered for this origin, so nothing identifying is sent up front.
+	/// </summary>
+	[AllowAnonymous]
 	[HttpPost]
-	public IActionResult LoginBegin([FromBody] PasskeyLoginBeginRequest request)
+	public IActionResult LoginBegin()
 	{
-		var options = _fido2.GetAssertionOptions(new GetAssertionOptionsParams
+		AssertionOptions Options = Fido2.GetAssertionOptions(new GetAssertionOptionsParams
 		{
 			AllowedCredentials = [],
 			UserVerification   = UserVerificationRequirement.Preferred
 		});
 
-		HttpContext.Session.SetString("passkey.auth.options", options.ToJson());
+		HttpContext.Session.SetString(AssertionOptionsKey, Options.ToJson());
 
-		return Ok(options);
+		return Ok(Options);
 	}
 
 	/// <summary>
-	/// Validate the assertion response, update the counter, look up the
-	/// user, and sign them in with a session cookie.
+	/// Validate the assertion response, update the counter, and sign the credential's owner
+	/// in with a session cookie.
 	/// </summary>
+	[AllowAnonymous]
 	[HttpPost]
 	public async Task<IActionResult> LoginComplete(
-		[FromBody] AuthenticatorAssertionRawResponse assertionResponse)
+		[FromBody]  AuthenticatorAssertionRawResponse AssertionResponse,
+		[FromQuery] string?                           ReturnUrl = null)
 	{
-		var options = AssertionOptions.FromJson(
-			HttpContext.Session.GetString("passkey.auth.options")!);
+		string? StoredOptions = HttpContext.Session.GetString(AssertionOptionsKey);
+		if (StoredOptions is null)
+			return BadRequest("No passkey login in progress.");
 
-		var cred = _credentialStore.GetByCredentialId(assertionResponse.Id)
-				   ?? throw new Exception("Credential not found");
+		AssertionOptions Options = AssertionOptions.FromJson(StoredOptions);
 
-		var result = await _fido2.MakeAssertionAsync(new MakeAssertionParams
+		// AssertionResponse.Id is the base64url-encoded credential ID.
+		PasskeyCredential? Credential = CredentialStore.GetByCredentialId(AssertionResponse.Id);
+		if (Credential is null)
+			return Unauthorized("Unknown passkey. Sign in with your password or SSO and register it first.");
+
+		VerifyAssertionResult Result = await Fido2.MakeAssertionAsync(new MakeAssertionParams
 		{
-			AssertionResponse          = assertionResponse,
-			OriginalOptions            = options,
-			StoredPublicKey            = cred.PublicKey,
-			StoredSignatureCounter     = cred.SignCount,
-			IsUserHandleOwnerOfCredentialIdCallback = async (args, ct) =>
-				cred.Username == _userStore.GetByHandle(args.UserHandle)?.Username
+			AssertionResponse      = AssertionResponse,
+			OriginalOptions        = Options,
+			StoredPublicKey        = Credential.PublicKey,
+			StoredSignatureCounter = Credential.SignCount,
+			// The user handle was set to the username at registration; it must match the credential's owner.
+			IsUserHandleOwnerOfCredentialIdCallback = (Args, _) =>
+				Task.FromResult(string.Equals(Credential.Username, Encoding.UTF8.GetString(Args.UserHandle), StringComparison.OrdinalIgnoreCase))
 		}, HttpContext.RequestAborted);
 
-		_credentialStore.UpdateCounter(assertionResponse.Id, result.SignCount);
+		CredentialStore.UpdateCounter(AssertionResponse.Id, Result.SignCount);
 
-		var user = _userStore.GetByHandle(assertionResponse.Response.UserHandle!)!;
-
-		var claims = new List<Claim>
-		{
-			new(ClaimTypes.NameIdentifier, user.Username),
-			new(ClaimTypes.Name,           user.Username),
+		List<Claim> Claims =
+		[
+			new(ClaimTypes.NameIdentifier, Credential.Username),
+			new(ClaimTypes.Name,           Credential.Username),
 			new("auth_method",             "passkey")
-		};
-		claims.AddRange(user.Roles.Select(r => new Claim(ClaimTypes.Role, r)));
+		];
+		Claims.AddRange(Credential.Roles.Select(Role => new Claim(ClaimTypes.Role, Role)));
 
-		var identity  = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
-		var principal = new ClaimsPrincipal(identity);
-		await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, principal);
+		ClaimsPrincipal Principal = new(new ClaimsIdentity(Claims, CookieAuthenticationDefaults.AuthenticationScheme));
+		await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, Principal);
 
-		return Ok(new { redirectUrl = "/" });
+		return Ok(new { RedirectUrl = SafeReturnUrl(ReturnUrl) ?? Url.Action("Profile", "Account") });
 	}
+
+	private string? SafeReturnUrl(string? ReturnUrl)
+		=> !string.IsNullOrWhiteSpace(ReturnUrl) && Url.IsLocalUrl(ReturnUrl) ? ReturnUrl : null;
 }

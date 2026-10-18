@@ -1,0 +1,99 @@
+@model IReadOnlyList<Web.Controllers.TodoHeading>
+@{
+	ViewData["Title"] = "Verify — Exercise 12";
+}
+
+<div class="of-page-head">
+	<div>
+		<h1>Verify &mdash; Exercise 12</h1>
+		<p>Whether each TODO behaves correctly, read from what the Incident response page and the Orders page observed.</p>
+	</div>
+	<div class="of-page-head-actions align-items-center">
+		<span id="Reconnecting" class="of-chip of-chip--neutral" hidden>Reconnecting&hellip;</span>
+		<a id="SignInAgain" class="btn btn-sm btn-outline-secondary" href="@Url.Action("Login", "Account", new { ReturnUrl = Url.Action("Index", "Verify") })" hidden>Sign in again</a>
+		<a asp-controller="Incident" asp-action="Index" class="btn btn-outline-secondary">Open Incident response</a>
+		<a asp-controller="Exercise" asp-action="Index" class="btn btn-outline-secondary">Back to the exercise</a>
+	</div>
+</div>
+
+@foreach (var Heading in Model)
+{
+	<div class="of-card mb-3" id="todo-@Heading.Key" data-todo="@Heading.Key">
+		<div class="of-card-head">
+			<span class="of-chip">TODO @Heading.Key</span>
+			<div>
+				<h3>@Heading.Title</h3>
+			</div>
+			<span class="of-status of-status--pending ms-auto" data-pill>Checking&hellip;</span>
+		</div>
+		<div class="of-card-body">
+			<p class="mb-2" data-detail>Checking&hellip;</p>
+			<a asp-controller="Incident" asp-action="Index" data-link>See it in the app &rarr;</a>
+		</div>
+	</div>
+}
+
+@section Scripts {
+	<script>
+		(() => {
+			const StatusUrl = "@Url.Action("Status", "Verify")";
+			const PollMs    = 4000;
+
+			const Labels  = { done: "Done", notDone: "Not done", unknown: "Cannot tell yet" };
+			const Classes = {
+				done:    "of-status of-status--paid",
+				notDone: "of-status text-danger-emphasis bg-danger-subtle border-danger-subtle",
+				unknown: "of-status of-status--pending"
+			};
+
+			const Reconnect = document.getElementById("Reconnecting");
+			const SignIn    = document.getElementById("SignInAgain");
+
+			function Render(Todo) {
+				const Card = document.getElementById("todo-" + Todo.key);
+				if (!Card) {
+					return;
+				}
+
+				const Pill = Card.querySelector("[data-pill]");
+				Pill.className = (Classes[Todo.state] || Classes.unknown) + " ms-auto";
+				Pill.textContent = Labels[Todo.state] || Labels.unknown;
+				Card.querySelector("[data-detail]").textContent = Todo.detail;
+				Card.querySelector("[data-link]").setAttribute("href", Todo.link);
+			}
+
+			async function Poll() {
+				try {
+					const Response = await fetch(StatusUrl, {
+						headers: { "X-Requested-With": "XMLHttpRequest", "Accept": "application/json" },
+						credentials: "same-origin",
+						redirect: "manual"
+					});
+
+					const Json = (Response.headers.get("content-type") || "").includes("json");
+
+					if (Response.type === "opaqueredirect" || Response.status === 401 || Response.status === 403 || (Response.ok && !Json)) {
+						// Not signed in (any more): nothing live to show.
+						Reconnect.hidden = true;
+						SignIn.hidden = false;
+						return;
+					}
+
+					if (!Response.ok || !Json) {
+						throw new Error("status " + Response.status);
+					}
+
+					(await Response.json()).todos.forEach(Render);
+					Reconnect.hidden = true;
+					SignIn.hidden = true;
+				} catch {
+					Reconnect.hidden = false;
+				}
+
+				setTimeout(Poll, PollMs);
+			}
+
+			Poll();
+		})();
+	</script>
+}

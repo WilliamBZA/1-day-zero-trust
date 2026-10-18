@@ -1,0 +1,293 @@
+@inject Microsoft.Extensions.Configuration.IConfiguration Config
+@{
+	ViewData["Title"] = "Exercise 8";
+
+	// Live progress needs the admin-only Verify/Status; everyone else gets the sign-in note.
+	var IsAdmin = User.IsInRole("Admin");
+
+	// Links follow the ports this copy runs on, so the exercise and solution apps can share this text.
+	var WebUrl = $"{Context.Request.Scheme}://{Context.Request.Host}";
+	var OrdersApiUrl = (Config["services:ordersapi:https:0"] ?? $"https://localhost:{(Context.Request.Host.Port ?? 443) + 1}").TrimEnd('/');
+	var ReportsUrl = (Config["services:reportsservice:https:0"] ?? $"https://localhost:{(Context.Request.Host.Port ?? 443) + 2}").TrimEnd('/');
+}
+
+<div class="of-page-head">
+	<div>
+		<h1>Exercise 8 &mdash; Signing key rotation with kid</h1>
+		<p>Topic 7 · Dealing with token expiration</p>
+	</div>
+	<div class="of-page-head-actions align-items-center">
+		<a asp-controller="Verify" asp-action="Index" class="btn btn-primary">Check my progress</a>
+		<span class="of-chip of-chip--neutral">3 TODOs</span>
+	</div>
+</div>
+
+<div class="of-callout of-callout--brand mb-4">
+	<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5" /><path d="M12 8h.01" /></svg></span>
+	<div>
+		<p class="mb-2">Every token in the system is trusted because of one signing key. When that key leaks — or is simply due for rotation — swapping it out invalidates every token already issued, and every signed-in user fails at once. Rotation that causes an outage does not get done.</p>
+		<p class="mb-0">You will label each token with the ID of the key that signed it (the <code>kid</code> header), and let the Orders API trust a <strong>set</strong> of keys. A new key can then start signing while tokens signed by the old key keep working until it is removed. Both <code>appsettings.json</code> files already have a <code>Jwt:Keys</code> array with one key, <code>key-v1</code>.</p>
+	</div>
+</div>
+
+<div class="row g-4 mb-4">
+	<div class="col-lg-7">
+		<div class="of-card h-100">
+			<div class="of-card-head">
+				<div>
+					<h2>Before you start</h2>
+					<p>Open, run, sign in.</p>
+				</div>
+			</div>
+			<div class="of-card-body">
+				<ol class="ps-3 mb-0">
+					<li class="mb-1">Open <code>exercise-8/Exercise8.slnx</code> in Visual Studio (or VS Code / Rider).</li>
+					<li class="mb-1">Set <strong>AppHost</strong> as the startup project and run it (F5), or <code>dotnet run --project exercise-8/AppHost</code>. The Aspire dashboard lists every service; the URLs are also on the right.</li>
+					<li class="mb-1">Demo accounts: <code>alice</code> / <code>Pass123$</code> (Admin) and <code>bob</code> / <code>Pass123$</code> (User).</li>
+					<li class="mb-1">First time only: trust the HTTPS development certificate with <code>dotnet dev-certs https --trust</code>.</li>
+					<li class="mb-1">Paste the Azure Service Bus connection string you were given into <code>ServiceBus:ConnectionString</code> in both <code>OrdersApi/appsettings.json</code> and <code>ReportsService/appsettings.json</code>, replacing <code>&lt;your-connection-string&gt;</code>.</li>
+					<li class="mb-1">Sign in as <code>alice</code> and open <a asp-controller="SigningKeys" asp-action="Index">Signing keys</a> under <strong>Security demo</strong>. Before you change anything it shows <code>key-v1</code> signing in the Web app while the Orders API <em>trusts no keys</em>; the <a asp-controller="JwtBrowser" asp-action="Index">JWT browser</a> shows a token header with no <code>kid</code>, so a validator cannot tell which key signed it. Each TODO also shows a live status on this page; <a asp-controller="Verify" asp-action="Index">Verify</a> gives the reasoning.</li>
+				</ol>
+			</div>
+		</div>
+	</div>
+	<div class="col-lg-5">
+		<div class="of-card h-100">
+			<div class="of-card-head">
+				<div>
+					<h2>Services</h2>
+					<p>Where this copy of the exercise is running.</p>
+				</div>
+			</div>
+			<table class="of-deftable">
+				<tbody>
+					<tr><th>Web</th><td><code>@(WebUrl)</code></td></tr>
+					<tr><th>Orders API</th><td><code>@(OrdersApiUrl)</code></td></tr>
+					<tr><th>Reports Service</th><td><code>@(ReportsUrl)</code></td></tr>
+					<tr><th>Projects</th><td><code>Web</code> <code>OrdersApi</code> <code>ReportsService</code></td></tr>
+				</tbody>
+			</table>
+		</div>
+	</div>
+</div>
+
+<div class="of-section-head">
+	<h2>TODOs</h2>
+	<div class="d-flex flex-wrap gap-1"><a class="of-chip of-chip--neutral text-decoration-none" href="#todo-1">1</a><a class="of-chip of-chip--neutral text-decoration-none" href="#todo-2">2</a><a class="of-chip of-chip--neutral text-decoration-none" href="#todo-3">3</a></div>
+	<span id="ProgressReconnecting" class="of-chip of-chip--neutral ms-auto" hidden>Reconnecting&hellip;</span>
+	<span id="ProgressNote" class="of-note m-0 ms-auto" hidden="@(IsAdmin ? "hidden" : null)"><a href="@Url.Action("Login", "Account", new { ReturnUrl = Url.Action("Index", "Exercise") })">Sign in as alice</a> to see live progress.</span>
+</div>
+
+<div class="of-card mb-3" id="todo-1">
+	<div class="of-card-head">
+		<span class="of-chip">TODO 1</span>
+		<div>
+			<h3>Issue tokens with a kid header</h3>
+			<p><code>Web/Services/JwtTokenService.cs</code></p>
+		</div>
+		<div class="ms-auto d-flex align-items-center gap-2" data-progress="1" hidden>
+			<span class="of-status of-status--pending" data-progress-pill>Checking&hellip;</span>
+			<a class="small" asp-controller="Verify" asp-action="Index" asp-fragment="todo-1">Why?</a>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<p class="mb-2"><strong>Goal.</strong> Sign with the active key from <code>Jwt:Keys</code> and stamp its ID into the JWT header. Replace the existing <code>SigningCredentials</code> construction in <code>CreateToken</code>.</p>
+		<p class="mb-1 mt-3"><strong>Hints</strong></p>
+		<ul class="mb-3">
+			<li><code>var activeKey = Options.Keys.First(k =&gt; k.IsActive);</code> — <code>Options.Keys</code> is bound from the <code>Jwt:Keys</code> array.</li>
+			<li><code>new SymmetricSecurityKey(Encoding.UTF8.GetBytes(activeKey.Value)) { KeyId = activeKey.Id }</code> — setting <code>KeyId</code> is what puts <code>kid</code> in the header.</li>
+			<li>Pass that key to <code>new SigningCredentials(key, SecurityAlgorithms.HmacSha256)</code>.</li>
+		</ul>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+			<div><strong>Expected result.</strong> Restart the Web app, then open the <a asp-controller="JwtBrowser" asp-action="Index">JWT browser</a>: its <strong>Header</strong> pane shows <code>&quot;kid&quot;: &quot;key-v1&quot;</code>, and the <a asp-controller="TokenLedger" asp-action="Index">Token ledger</a>'s <strong>Key</strong> column reads <code>key-v1</code> for the new token. The Orders API still accepts it: <code>key-v1</code> has the same value as the old <code>Jwt:SigningKey</code> it still validates with.</div>
+		</div>
+	</div>
+</div>
+
+<div class="of-card mb-3" id="todo-2">
+	<div class="of-card-head">
+		<span class="of-chip">TODO 2</span>
+		<div>
+			<h3>Implement the KeyStore</h3>
+			<p><code>OrdersApi/Services/KeyStore.cs</code></p>
+		</div>
+		<div class="ms-auto d-flex align-items-center gap-2" data-progress="2" hidden>
+			<span class="of-status of-status--pending" data-progress-pill>Checking&hellip;</span>
+			<a class="small" asp-controller="Verify" asp-action="Index" asp-fragment="todo-2">Why?</a>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<p class="mb-2"><strong>Goal.</strong> Read every trusted key from configuration so the Orders API can validate tokens signed by any of them, and remember which one is active.</p>
+		<p class="mb-1 mt-3"><strong>Hints</strong></p>
+		<ul class="mb-3">
+			<li><code>config.GetSection(&quot;Jwt:Keys&quot;).GetChildren()</code> gives one section per key.</li>
+			<li>For each one: <code>new SymmetricSecurityKey(Encoding.UTF8.GetBytes(e[&quot;Value&quot;]!)) { KeyId = e[&quot;Id&quot;] }</code>. Assign the list to <code>AllKeys</code>.</li>
+			<li><code>ActiveKeyId</code> is the <code>Id</code> of the entry whose <code>IsActive</code> is true. JSON <code>true</code> reaches <code>IConfiguration</code> as the string <code>&quot;True&quot;</code>, so compare with <code>string.Equals(e[&quot;IsActive&quot;], &quot;true&quot;, StringComparison.OrdinalIgnoreCase)</code> — a case-sensitive <code>== &quot;true&quot;</code> never matches, and <code>First(...)</code> then crashes the API at startup.</li>
+		</ul>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+			<div><strong>Expected result.</strong> On <a asp-controller="SigningKeys" asp-action="Index">Signing keys</a> the Orders API column reads <em>Trusted</em> for <code>key-v1</code> instead of <em>trusts no keys</em>. The pre-built <code>GET /api/keys</code> (it needs a token) returns <code>[{&quot;id&quot;:&quot;key-v1&quot;,&quot;alg&quot;:&quot;HS256&quot;,&quot;isActive&quot;:true}]</code> instead of <code>[]</code>.</div>
+		</div>
+	</div>
+</div>
+
+<div class="of-card mb-3" id="todo-3">
+	<div class="of-card-head">
+		<span class="of-chip">TODO 3</span>
+		<div>
+			<h3>Validate against every key in the store</h3>
+			<p><code>OrdersApi/Program.cs</code></p>
+		</div>
+		<div class="ms-auto d-flex align-items-center gap-2" data-progress="3" hidden>
+			<span class="of-status of-status--pending" data-progress-pill>Checking&hellip;</span>
+			<a class="small" asp-controller="Verify" asp-action="Index" asp-fragment="todo-3">Why?</a>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<p class="mb-2"><strong>Goal.</strong> In <code>AddJwtBearer</code>, replace the single <code>IssuerSigningKey</code> with the full list from the <code>KeyStore</code>.</p>
+		<p class="mb-1 mt-3"><strong>Hints</strong></p>
+		<ul class="mb-3">
+			<li>Delete the <code>IssuerSigningKey = new SymmetricSecurityKey(...)</code> line and write <code>IssuerSigningKeys = keyStore.AllKeys,</code> — <code>keyStore</code> is created a few lines above.</li>
+			<li>The handler picks the key whose <code>KeyId</code> matches the token's <code>kid</code>; more keys does not mean more signature checks per token.</li>
+		</ul>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+			<div><strong>Expected result.</strong> No visible change while there is only one key. The rotation drill below proves it works: after <code>key-v2</code> is added, <strong>Test</strong> on <a asp-controller="SigningKeys" asp-action="Index">Signing keys</a> reads <em>Accepted (200)</em> for both keys. Without this TODO, <code>key-v2</code> reads <em>Rejected (401)</em> and the Orders page says the Orders API rejected your token.</div>
+		</div>
+	</div>
+</div>
+
+<div class="of-section-head mt-4"><h2>Validate</h2></div>
+
+<div class="of-card mb-3">
+	<div class="of-card-head"><div><h3>Check the token and the key store</h3></div></div>
+	<div class="of-card-body">
+		<ol class="ps-3 mb-3">
+			<li class="mb-1">Open the <a asp-controller="JwtBrowser" asp-action="Index">JWT browser</a>. The <strong>Header</strong> pane lists <code>alg</code> and <code>typ</code> &mdash; and, once TODO 1 is done and the Web app restarted, <code>&quot;kid&quot;: &quot;key-v1&quot;</code>.</li>
+			<li class="mb-1">Open the <a asp-controller="TokenLedger" asp-action="Index">Token ledger</a>. Its <strong>Key</strong> column reads <code>key-v1</code> for new tokens and <em>no kid</em> for tokens issued before TODO 1.</li>
+			<li class="mb-1">Open <a asp-controller="SigningKeys" asp-action="Index">Signing keys</a>. <code>key-v1</code> is <em>Active</em> in the Web app; the Orders API column reads <em>Trusted</em> once TODO 2 is done (<em>trusts no keys</em> before). Press <strong>Test</strong>: <em>Accepted (200)</em>.</li>
+		</ol>
+		<p class="mb-3">Prefer the terminal? The same checks from the command line:</p>
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				PowerShell
+			</div>
+<pre><code>$Body  = @@{ username = 'alice'; password = 'Pass123$' } | ConvertTo-Json
+$Token = (Invoke-RestMethod -Method Post @(WebUrl)/api/auth/token -ContentType 'application/json' -Body $Body).accessToken
+
+# Decode the header: {&quot;alg&quot;:&quot;HS256&quot;,&quot;kid&quot;:&quot;key-v1&quot;,&quot;typ&quot;:&quot;JWT&quot;}
+$H = $Token.Split('.')[0].Replace('-', '+').Replace('_', '/'); $H += '=' * ((4 - $H.Length % 4) % 4)
+[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($H))
+
+curl.exe -sk -o NUL -w &quot;%{http_code}\n&quot; @(OrdersApiUrl)/orders -H &quot;Authorization: Bearer $Token&quot;   # 200
+curl.exe -sk @(OrdersApiUrl)/api/keys -H &quot;Authorization: Bearer $Token&quot;                              # key-v1, active</code></pre>
+		</div>
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				Bash
+			</div>
+<pre><code>TOKEN=$(curl -sk -X POST @(WebUrl)/api/auth/token -H &quot;Content-Type: application/json&quot; \
+  -d '{&quot;username&quot;:&quot;alice&quot;,&quot;password&quot;:&quot;Pass123$&quot;}' | sed -E 's/.*&quot;accessToken&quot;:&quot;([^&quot;]+)&quot;.*/\1/')
+
+echo &quot;$TOKEN&quot; | cut -d. -f1 | base64 -d 2&gt;/dev/null; echo    # {&quot;alg&quot;:&quot;HS256&quot;,&quot;kid&quot;:&quot;key-v1&quot;,&quot;typ&quot;:&quot;JWT&quot;}
+
+curl -sk -o /dev/null -w &quot;%{http_code}\n&quot; @(OrdersApiUrl)/orders -H &quot;Authorization: Bearer $TOKEN&quot;   # 200
+curl -sk @(OrdersApiUrl)/api/keys -H &quot;Authorization: Bearer $TOKEN&quot;                                  # key-v1, active</code></pre>
+		</div>
+	</div>
+</div>
+
+<div class="of-card mb-3">
+	<div class="of-card-head"><div><h3>Rotation drill</h3></div></div>
+	<div class="of-card-body">
+		<ol class="ps-3 mb-3">
+			<li class="mb-1">On <a asp-controller="SigningKeys" asp-action="Index">Signing keys</a>, press <strong>Test</strong> on <code>key-v1</code>: <em>Accepted (200)</em>. That is what a token issued before the rotation will get.</li>
+			<li class="mb-1">In <strong>both</strong> <code>Web/appsettings.json</code> and <code>OrdersApi/appsettings.json</code>, add a second key to <code>Jwt:Keys</code> &mdash; for example <code>{ &quot;Id&quot;: &quot;key-v2&quot;, &quot;Value&quot;: &quot;&lt;any string of 32 or more characters&gt;&quot;, &quot;IsActive&quot;: true }</code> &mdash; and set <code>key-v1</code> to <code>&quot;IsActive&quot;: false</code>. Keep <code>key-v1</code> in both files. Restart the AppHost.</li>
+			<li class="mb-1">Signing keys now lists <code>key-v1</code> (<em>Standby</em>) and <code>key-v2</code> (<em>Active</em>), both <em>Trusted</em>, and the JWT browser's header says <code>&quot;kid&quot;: &quot;key-v2&quot;</code>. Press <strong>Test</strong> on both rows: both read <em>Accepted (200)</em>. Nobody was signed out by the rotation.</li>
+			<li class="mb-1">If <strong>Orders</strong> says <em>The Orders API rejected your token (401) &middot; signed with key-v2</em>, or <code>key-v2</code> reads <em>Rejected (401)</em>, TODO 3 is missing: the Orders API still validates with a single key.</li>
+			<li class="mb-1">Remove <code>key-v1</code> from <code>Jwt:Keys</code> in the <strong>Orders API</strong> only, and restart. <strong>Test</strong> now reads <em>Rejected (401)</em> for <code>key-v1</code> &mdash; the retired key no longer opens anything &mdash; and <em>Accepted (200)</em> for <code>key-v2</code>. Orders still lists the orders.</li>
+		</ol>
+		<p class="mb-0">From the terminal: keep a token from before the rotation (<code>$Old = $Token</code>, or <code>OLD=$TOKEN</code>) and call <code>GET /orders</code> with it &mdash; <strong>200</strong> after the second step, <strong>401</strong> after the last. New tokens keep working.</p>
+	</div>
+</div>
+
+<div class="of-callout mt-4">
+	<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4" /><path d="m11 12 9-9" /><path d="m17 6 3 3" /></svg></span>
+	<div><strong>Stuck?</strong> The finished code is in <code>solutions/exercise-8/</code> &mdash; open <code>Exercise8-Solution.slnx</code>. Its Exercise page shows each answer with an explanation.</div>
+</div>
+
+@section Scripts {
+	@if (IsAdmin)
+	{
+	<script>
+		// Live status chips on the TODO cards. A signed-in admin polls Verify/Status;
+		// if the session turns out not to be one (expired cookie), the sign-in note
+		// takes over and polling stops.
+		(() => {
+			const StatusUrl = "@Url.Action("Status", "Verify")";
+			const PollMs    = 4000;
+
+			const Labels  = { done: "Done", notDone: "Not done", unknown: "Cannot tell yet" };
+			const Classes = {
+				done:    "of-status of-status--paid",
+				notDone: "of-status text-danger-emphasis bg-danger-subtle border-danger-subtle",
+				unknown: "of-status of-status--pending"
+			};
+
+			const Note      = document.getElementById("ProgressNote");
+			const Reconnect = document.getElementById("ProgressReconnecting");
+			const Slots     = document.querySelectorAll("[data-progress]");
+
+			function Render(Todo) {
+				const Slot = document.querySelector("[data-progress='" + Todo.number + "']");
+				if (!Slot) {
+					return;
+				}
+
+				const Pill = Slot.querySelector("[data-progress-pill]");
+				Pill.className = Classes[Todo.state] || Classes.unknown;
+				Pill.textContent = Labels[Todo.state] || Labels.unknown;
+				Pill.title = Todo.detail;
+				Slot.hidden = false;
+			}
+
+			async function Poll() {
+				try {
+					const Response = await fetch(StatusUrl, {
+						headers: { "X-Requested-With": "XMLHttpRequest", "Accept": "application/json" },
+						credentials: "same-origin",
+						redirect: "manual"
+					});
+
+					const Json = (Response.headers.get("content-type") || "").includes("json");
+
+					if (Response.type === "opaqueredirect" || Response.status === 401 || Response.status === 403 || (Response.ok && !Json)) {
+						// Not signed in as an admin: no pills, one note, no more polling.
+						Reconnect.hidden = true;
+						Slots.forEach((Slot) => { Slot.hidden = true; });
+						Note.hidden = false;
+						return;
+					}
+
+					if (!Response.ok || !Json) {
+						throw new Error("status " + Response.status);
+					}
+
+					(await Response.json()).todos.forEach(Render);
+					Note.hidden = true;
+					Reconnect.hidden = true;
+				} catch {
+					Reconnect.hidden = false;
+				}
+
+				setTimeout(Poll, PollMs);
+			}
+
+			Poll();
+		})();
+	</script>
+	}
+}

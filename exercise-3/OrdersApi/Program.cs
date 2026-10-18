@@ -6,6 +6,8 @@ using OrdersApi.Endpoints;
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.AddServiceDefaults();
+
 // ── Exercise 3, TODO 1 ────────────────────────────────────────────────────
 // GOAL: Add a FallbackPolicy that requires every endpoint to be accessed by
 // an authenticated user. This is the foundation of zero-trust — deny by
@@ -39,6 +41,8 @@ var builder = WebApplication.CreateBuilder(args);
 // ─────────────────────────────────────────────────────────────────────────
 
 var app = builder.Build();
+
+app.MapDefaultEndpoints();
 
 // ── Exercise 3, TODO 7 ────────────────────────────────────────────────────
 // GOAL: Add the authentication and authorization middleware so the

@@ -77,10 +77,18 @@ public static class OrdersEndpoints
 		ILoggerFactory loggerFactory,
 		RevokedTokenStore revokedTokenStore)
 	{
-		// TODO 3b: Same revocation check as GetAllOrders above (see HINT above).
+		// ── Exercise 6, TODO 3b ────────────────────────────────────────────────────
+		// GOAL: Apply the same revocation check to GET /orders/me. A handler that
+		// skips the check lets a revoked token keep reading data.
+		//
+		// HINT 1 — Same two lines as TODO 3a: read the jti claim, then return
+		//           Results.Unauthorized() when revokedTokenStore.IsRevoked(jti).
+		// HINT 2 — See solutions/exercise-6/ for the full implementation.
+		//
 		// YOUR CODE STARTS HERE ↓
 
 		// YOUR CODE ENDS HERE ↑
+		// ─────────────────────────────────────────────────────────────────────────
 
 		var logger = loggerFactory.CreateLogger("OrdersApi.Orders");
 		var roles  = user.Claims

@@ -1,0 +1,339 @@
+@inject Microsoft.Extensions.Configuration.IConfiguration Config
+@{
+	ViewData["Title"] = "Exercise 4";
+
+	// Live progress needs the admin-only Verify/Status; everyone else gets the sign-in note.
+	var IsAdmin = User.IsInRole("Admin");
+
+	// Links follow the ports this copy runs on, so the exercise and solution apps can share this text.
+	var WebUrl = $"{Context.Request.Scheme}://{Context.Request.Host}";
+	var OrdersApiUrl = (Config["services:ordersapi:https:0"] ?? $"https://localhost:{(Context.Request.Host.Port ?? 443) + 1}").TrimEnd('/');
+}
+
+<div class="of-page-head">
+	<div>
+		<h1>Exercise 4 &mdash; Named authorization policies</h1>
+		<p>Topic 4 · Policy enforcement and access control</p>
+	</div>
+	<div class="of-page-head-actions align-items-center">
+		<a asp-controller="Verify" asp-action="Index" class="btn btn-primary">Check my progress</a>
+		<span class="of-chip of-chip--neutral">3 TODOs</span>
+	</div>
+</div>
+
+<div class="of-callout of-callout--brand mb-4">
+	<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5" /><path d="M12 8h.01" /></svg></span>
+	<div>
+		<p class="mb-2">The Orders API already validates JWTs (carried over from exercise 3), but a valid token is all it asks for: bob can read every order just like alice. Authentication answers "who are you?"; you will now add authorization — "what are you allowed to do?" — with named, least-privilege policies.</p>
+		<p class="mb-0"><code>GET /orders</code> (every order) becomes admin-only, <code>GET /orders/me</code> needs only the <code>api.read</code> scope, and the web app refuses non-admins before it even calls the API. The token does not change: it already carries the <code>role</code> and <code>scope</code> claims. What changes is that the API starts reading them.</p>
+	</div>
+</div>
+
+<div class="row g-4 mb-4">
+	<div class="col-lg-7">
+		<div class="of-card h-100">
+			<div class="of-card-head">
+				<div>
+					<h2>Before you start</h2>
+					<p>Open, run, sign in.</p>
+				</div>
+			</div>
+			<div class="of-card-body">
+				<ol class="ps-3 mb-0">
+					<li class="mb-1">Open <code>exercise-4/Exercise4.slnx</code> in Visual Studio (or VS Code / Rider).</li>
+					<li class="mb-1">Set <strong>AppHost</strong> as the startup project and run it (F5), or <code>dotnet run --project exercise-4/AppHost</code>. The Aspire dashboard lists every service; the URLs are also on the right.</li>
+					<li class="mb-1">Demo accounts: <code>alice</code> / <code>Pass123$</code> (Admin) and <code>bob</code> / <code>Pass123$</code> (User).</li>
+					<li class="mb-1">First time only: trust the HTTPS development certificate with <code>dotnet dev-certs https --trust</code>.</li>
+				</ol>
+				<p class="of-note">Before you change anything, sign in as bob and open <strong>Orders</strong>: bob sees all six orders, because every endpoint accepts any valid token. Each TODO also shows a live status on this page; <a asp-controller="Verify" asp-action="Index">Verify</a> gives the reasoning, and the Orders page explains a refusal in plain words.</p>
+			</div>
+		</div>
+	</div>
+	<div class="col-lg-5">
+		<div class="of-card h-100">
+			<div class="of-card-head">
+				<div>
+					<h2>Services</h2>
+					<p>Where this copy of the exercise is running.</p>
+				</div>
+			</div>
+			<table class="of-deftable">
+				<tbody>
+					<tr><th>Web</th><td><code>@(WebUrl)</code></td></tr>
+					<tr><th>Orders API</th><td><code>@(OrdersApiUrl)</code></td></tr>
+					<tr><th>Projects</th><td><code>Web</code> <code>OrdersApi</code></td></tr>
+				</tbody>
+			</table>
+		</div>
+	</div>
+</div>
+
+<div class="of-section-head">
+	<h2>TODOs</h2>
+	<div class="d-flex flex-wrap gap-1"><a class="of-chip of-chip--neutral text-decoration-none" href="#todo-1">1</a><a class="of-chip of-chip--neutral text-decoration-none" href="#todo-2">2</a><a class="of-chip of-chip--neutral text-decoration-none" href="#todo-3">3</a></div>
+	<span id="ProgressReconnecting" class="of-chip of-chip--neutral ms-auto" hidden>Reconnecting&hellip;</span>
+	<span id="ProgressNote" class="of-note m-0 ms-auto" hidden="@(IsAdmin ? "hidden" : null)"><a href="@Url.Action("Login", "Account", new { ReturnUrl = Url.Action("Index", "Exercise") })">Sign in as alice</a> to see live progress.</span>
+</div>
+
+<div class="of-card mb-3" id="todo-1">
+	<div class="of-card-head">
+		<span class="of-chip">TODO 1</span>
+		<div>
+			<h3>Define named authorization policies</h3>
+			<p><code>OrdersApi/Program.cs</code></p>
+		</div>
+		<div class="ms-auto d-flex align-items-center gap-2" data-progress="1" hidden>
+			<span class="of-status of-status--pending" data-progress-pill>Checking&hellip;</span>
+			<a class="small" asp-controller="Verify" asp-action="Index" asp-fragment="todo-1">Why?</a>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<p class="mb-2"><strong>Goal.</strong> Replace the stub <code>builder.Services.AddAuthorization()</code> with a configuration that defines two named policies — <code>AdminOnly</code> (the caller has the <code>Admin</code> role) and <code>ApiRead</code> (the caller has a <code>scope</code> claim of <code>api.read</code>) — and restores the deny-by-default fallback policy.</p>
+		<p class="mb-1 mt-3"><strong>Hints</strong></p>
+		<ul class="mb-3">
+			<li>Use the overload that takes an options lambda: <code>builder.Services.AddAuthorization(options =&gt; { ... })</code>.</li>
+			<li><code>options.AddPolicy(&quot;AdminOnly&quot;, policy =&gt; policy.RequireRole(&quot;Admin&quot;))</code> — alice's token has the role, bob's does not.</li>
+			<li><code>options.AddPolicy(&quot;ApiRead&quot;, policy =&gt; policy.RequireClaim(&quot;scope&quot;, &quot;api.read&quot;))</code> — every token the web app issues carries this scope.</li>
+			<li>Set <code>options.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();</code> inside the same lambda, as in exercise 3. The stub dropped it, so without it an endpoint that forgets <code>[Authorize]</code> would be anonymous again.</li>
+		</ul>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+			<div><strong>Expected result.</strong> No visible change yet: both endpoints still carry a plain <code>[Authorize]</code>, so any valid token reaches both. TODO 2 puts the policies to work. The chip reads <em>Cannot tell yet</em> until the policies are enforced: if TODO 2 names a policy that is not defined here, the Orders page reads <em>The Orders API failed (500) &middot; policy &lsquo;AdminOnly&rsquo; not found &mdash; TODO 1</em>.</div>
+		</div>
+	</div>
+</div>
+
+<div class="of-card mb-3" id="todo-2">
+	<div class="of-card-head">
+		<span class="of-chip">TODO 2</span>
+		<div>
+			<h3>Apply the policies to the endpoints</h3>
+			<p><code>OrdersApi/Endpoints/OrdersEndpoints.cs</code></p>
+		</div>
+		<div class="ms-auto d-flex align-items-center gap-2" data-progress="2" hidden>
+			<span class="of-status of-status--pending" data-progress-pill>Checking&hellip;</span>
+			<a class="small" asp-controller="Verify" asp-action="Index" asp-fragment="todo-2">Why?</a>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<p class="mb-2"><strong>Goal.</strong> Replace the generic <code>[Authorize]</code> on both <code>MapGet</code> calls with the named policy each endpoint needs.</p>
+		<p class="mb-1 mt-3"><strong>Hints</strong></p>
+		<ul class="mb-3">
+			<li><code>[Authorize(Policy = &quot;AdminOnly&quot;)]</code> on <code>GET /orders</code>.</li>
+			<li><code>[Authorize(Policy = &quot;ApiRead&quot;)]</code> on <code>GET /orders/me</code>.</li>
+			<li>The names must match TODO 1 exactly. A misspelt policy name does not fail closed with a 403 — it throws when the request arrives and returns 500.</li>
+		</ul>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+			<div><strong>Expected result.</strong> Alice reaches both endpoints. Bob reaches <code>GET /orders/me</code> but gets <strong>403 Forbidden</strong> on <code>GET /orders</code>. No token still gets <strong>401</strong>. In the web app, bob's <a asp-controller="Orders" asp-action="Index">Orders page</a> reads <em>The Orders API refused bob (403) &middot; AdminOnly</em> and says TODO 3 is what should stop the request in the web app.</div>
+		</div>
+	</div>
+</div>
+
+<div class="of-card mb-3" id="todo-3">
+	<div class="of-card-head">
+		<span class="of-chip">TODO 3</span>
+		<div>
+			<h3>Enforce the Admin role in the web app</h3>
+			<p><code>Web/Controllers/OrdersController.cs</code></p>
+		</div>
+		<div class="ms-auto d-flex align-items-center gap-2" data-progress="3" hidden>
+			<span class="of-status of-status--pending" data-progress-pill>Checking&hellip;</span>
+			<a class="small" asp-controller="Verify" asp-action="Index" asp-fragment="todo-3">Why?</a>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<p class="mb-2"><strong>Goal.</strong> Defence in depth: have the web app refuse a non-admin before it ever calls the API, instead of passing the API's 403 on as an error.</p>
+		<p class="mb-1 mt-3"><strong>Hints</strong></p>
+		<ul class="mb-3">
+			<li>Change the <code>[Authorize]</code> attribute on the controller class to <code>[Authorize(Roles = &quot;Admin&quot;)]</code>.</li>
+		</ul>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+			<div><strong>Expected result.</strong> Bob opening <strong>Orders</strong> lands on the Access denied page, and no request reaches the Orders API. Alice still sees all six orders. The chip reads <strong>Done</strong> once the controller requires the Admin role.</div>
+		</div>
+	</div>
+</div>
+
+<div class="of-section-head mt-4"><h2>Validate</h2></div>
+
+<div class="of-card mb-3">
+	<div class="of-card-head"><div><h3>On the Orders page</h3></div></div>
+	<div class="of-card-body">
+		<ol class="ps-3 mb-3">
+			<li class="mb-1">Sign in as <code>alice</code> and open <strong>Orders</strong> &mdash; all six orders load.</li>
+			<li class="mb-1">Sign in as <code>bob</code> and open <strong>Orders</strong>. Once TODOs 1 and 2 are done and TODO 3 is not, the page reads <em>The Orders API refused bob (403) &middot; AdminOnly</em> &mdash; the API is right, and the note says TODO 3 should have stopped the request earlier. After TODO 3 bob lands on the <strong>Access denied</strong> page instead and no request reaches the API.</li>
+			<li class="mb-1">Open <a asp-controller="Verify" asp-action="Index">Verify</a> (or read the chips above): TODO 1 turns <strong>Done</strong> when an anonymous call gets 401, bob gets 403 on <code>/orders</code> and 200 on <code>/orders/me</code>.</li>
+		</ol>
+	</div>
+</div>
+
+<div class="of-card mb-3">
+	<div class="of-card-head"><div><h3>Prefer the terminal? Get a token for each user</h3></div></div>
+	<div class="of-card-body">
+		<p class="mb-3">The web app issues tokens from <code>POST /api/auth/token</code>. Run the block for your shell once; the checks below reuse the variables.</p>
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				PowerShell
+			</div>
+<pre><code>function Get-Token($User) {
+  $Body = @@{ username = $User; password = 'Pass123$' } | ConvertTo-Json
+  (Invoke-RestMethod -Method Post @(WebUrl)/api/auth/token -ContentType 'application/json' -Body $Body).accessToken
+}
+$Alice = Get-Token 'alice'
+$Bob   = Get-Token 'bob'</code></pre>
+		</div>
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				Bash
+			</div>
+<pre><code>token() { curl -sk -X POST @(WebUrl)/api/auth/token -H &quot;Content-Type: application/json&quot; \
+  -d &quot;{\&quot;username\&quot;:\&quot;$1\&quot;,\&quot;password\&quot;:\&quot;Pass123\$\&quot;}&quot; | sed -E 's/.*&quot;accessToken&quot;:&quot;([^&quot;]+)&quot;.*/\1/'; }
+ALICE=$(token alice)
+BOB=$(token bob)</code></pre>
+		</div>
+	</div>
+</div>
+
+<div class="of-card mb-3">
+	<div class="of-card-head"><div><h3>GET /orders — AdminOnly</h3></div></div>
+	<div class="of-card-body">
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				PowerShell
+			</div>
+<pre><code>curl.exe -sk -i @(OrdersApiUrl)/orders                                   # 401 with WWW-Authenticate: Bearer
+curl.exe -sk -i @(OrdersApiUrl)/orders -H &quot;Authorization: Bearer $Bob&quot;    # 403 Forbidden, no WWW-Authenticate
+curl.exe -sk    @(OrdersApiUrl)/orders -H &quot;Authorization: Bearer $Alice&quot;  # 200, six orders</code></pre>
+		</div>
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				Bash
+			</div>
+<pre><code>curl -sk -i @(OrdersApiUrl)/orders                                   # 401 with WWW-Authenticate: Bearer
+curl -sk -i @(OrdersApiUrl)/orders -H &quot;Authorization: Bearer $BOB&quot;    # 403 Forbidden, no WWW-Authenticate
+curl -sk    @(OrdersApiUrl)/orders -H &quot;Authorization: Bearer $ALICE&quot;  # 200, six orders</code></pre>
+		</div>
+		<p class="mb-3">401 means "I don't know who you are"; 403 means "I know who you are, and the answer is no". Bob's 403 carries no <code>WWW-Authenticate</code> header, because signing in again would not help.</p>
+	</div>
+</div>
+
+<div class="of-card mb-3">
+	<div class="of-card-head"><div><h3>GET /orders/me — ApiRead</h3></div></div>
+	<div class="of-card-body">
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				PowerShell
+			</div>
+<pre><code>curl.exe -sk @(OrdersApiUrl)/orders/me -H &quot;Authorization: Bearer $Bob&quot;    # 200, bob's three orders
+curl.exe -sk @(OrdersApiUrl)/orders/me -H &quot;Authorization: Bearer $Alice&quot;  # 200, alice's three orders</code></pre>
+		</div>
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				Bash
+			</div>
+<pre><code>curl -sk @(OrdersApiUrl)/orders/me -H &quot;Authorization: Bearer $BOB&quot;    # 200, bob's three orders
+curl -sk @(OrdersApiUrl)/orders/me -H &quot;Authorization: Bearer $ALICE&quot;  # 200, alice's three orders</code></pre>
+		</div>
+	</div>
+</div>
+
+<div class="of-card mb-3">
+	<div class="of-card-head"><div><h3>In the browser</h3></div></div>
+	<div class="of-card-body">
+		<ol class="ps-3 mb-3">
+			<li class="mb-1">Sign in as alice and open <strong>Orders</strong> — all six orders load.</li>
+			<li class="mb-1">Sign in as bob and open <strong>Orders</strong> — the Access denied page.</li>
+			<li class="mb-1">Open <strong>JWT browser</strong> and decode either token at <a href="https://jwt.io" target="_blank" rel="noopener">jwt.io</a>: <code>scope</code> is <code>api.read</code> for both users; <code>role: Admin</code> is present for alice only.</li>
+		</ol>
+	</div>
+</div>
+<div class="of-callout mb-3">
+	<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+	<div><strong>Finished?</strong> All three TODO chips above read <strong>Done</strong>. <a asp-controller="Verify" asp-action="Index">Verify</a> explains each status.</div>
+</div>
+
+
+<div class="of-callout mt-4">
+	<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4" /><path d="m11 12 9-9" /><path d="m17 6 3 3" /></svg></span>
+	<div><strong>Stuck?</strong> The finished code is in <code>solutions/exercise-4/</code> &mdash; open <code>Exercise4-Solution.slnx</code>. Its Exercise page shows each answer with an explanation.</div>
+</div>
+
+@section Scripts {
+	@if (IsAdmin)
+	{
+	<script>
+		// Live status chips on the TODO cards. A signed-in admin polls Verify/Status;
+		// if the session turns out not to be one (expired cookie), the sign-in note
+		// takes over and polling stops.
+		(() => {
+			const StatusUrl = "@Url.Action("Status", "Verify")";
+			const PollMs    = 4000;
+
+			const Labels  = { done: "Done", notDone: "Not done", unknown: "Cannot tell yet" };
+			const Classes = {
+				done:    "of-status of-status--paid",
+				notDone: "of-status text-danger-emphasis bg-danger-subtle border-danger-subtle",
+				unknown: "of-status of-status--pending"
+			};
+
+			const Note      = document.getElementById("ProgressNote");
+			const Reconnect = document.getElementById("ProgressReconnecting");
+			const Slots     = document.querySelectorAll("[data-progress]");
+
+			function Render(Todo) {
+				const Slot = document.querySelector("[data-progress='" + Todo.key + "']");
+				if (!Slot) {
+					return;
+				}
+
+				const Pill = Slot.querySelector("[data-progress-pill]");
+				Pill.className = Classes[Todo.state] || Classes.unknown;
+				Pill.textContent = Labels[Todo.state] || Labels.unknown;
+				Pill.title = Todo.detail;
+				Slot.hidden = false;
+			}
+
+			async function Poll() {
+				try {
+					const Response = await fetch(StatusUrl, {
+						headers: { "X-Requested-With": "XMLHttpRequest", "Accept": "application/json" },
+						credentials: "same-origin",
+						redirect: "manual"
+					});
+
+					const Json = (Response.headers.get("content-type") || "").includes("json");
+
+					if (Response.type === "opaqueredirect" || Response.status === 401 || Response.status === 403 || (Response.ok && !Json)) {
+						// Not signed in as an admin: no pills, one note, no more polling.
+						Reconnect.hidden = true;
+						Slots.forEach((Slot) => { Slot.hidden = true; });
+						Note.hidden = false;
+						return;
+					}
+
+					if (!Response.ok || !Json) {
+						throw new Error("status " + Response.status);
+					}
+
+					(await Response.json()).todos.forEach(Render);
+					Note.hidden = true;
+					Reconnect.hidden = true;
+				} catch {
+					Reconnect.hidden = false;
+				}
+
+				setTimeout(Poll, PollMs);
+			}
+
+			Poll();
+		})();
+	</script>
+	}
+}

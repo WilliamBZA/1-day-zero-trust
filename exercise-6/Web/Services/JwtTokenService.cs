@@ -32,7 +32,7 @@ public sealed class JwtTokenService
         // HINT 1 — Add a new Claim to the Claims list below using the
         //           JwtRegisteredClaimNames.Jti constant as the claim type
         //           and a fresh Guid as the value.
-        // HINT 3 — See solutions/exercise-6/ for the full implementation.
+        // HINT 2 — See solutions/exercise-6/ for the full implementation.
         //
         // YOUR CODE STARTS HERE ↓
         List<Claim> Claims =

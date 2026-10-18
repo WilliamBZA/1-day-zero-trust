@@ -7,6 +7,8 @@ using Web.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.AddServiceDefaults();
+
 builder.Services.AddControllersWithViews().AddRazorRuntimeCompilation();
 builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection(JwtOptions.SectionName));
 builder.Services.AddSingleton<DemoUserStore>();
@@ -21,7 +23,7 @@ builder.Services.AddSingleton<JwtTokenService>();
 //           then chain .AddCookie() to configure the login/logout paths.
 // HINT 2 — The cookie options need LoginPath, LogoutPath, and AccessDeniedPath.
 //           Keep the IAuthenticationBuilder that .AddCookie() returns —
-//           TODO 2 chains onto it.
+//           TODO 3 chains onto it.
 // HINT 3 — See solutions/exercise-1/ for the full implementation.
 //
 // YOUR CODE STARTS HERE ↓
@@ -31,7 +33,7 @@ builder.Services.AddSingleton<JwtTokenService>();
 
 // ── Exercise 1, TODO 3 ─────────────────────────────────────────────────────
 // GOAL: Chain OpenID Connect onto the authentication builder from TODO 1 so
-// the "Log in with OpenID" button redirects to the Duende demo server.
+// the "Continue with single sign-on" button redirects to the Duende demo server.
 //
 // HINT 1 — Call .AddOpenIdConnect() on the IAuthenticationBuilder returned
 //           by .AddCookie(). Config values live in appsettings.json under
@@ -45,6 +47,8 @@ builder.Services.AddSingleton<JwtTokenService>();
 // ───────────────────────────────────────────────────────────────────────────
 
 var app = builder.Build();
+
+app.MapDefaultEndpoints();
 
 if (!app.Environment.IsDevelopment())
 {

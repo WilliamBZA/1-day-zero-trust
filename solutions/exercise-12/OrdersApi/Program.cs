@@ -11,6 +11,8 @@ using AzureServiceBusHelper;
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.AddServiceDefaults();
+
 builder.WebHost.ConfigureKestrel(serverOptions =>
 {
     serverOptions.ConfigureHttpsDefaults(httpsOptions =>
@@ -78,9 +80,13 @@ builder.Services.AddAuthorization(options =>
         .Build();
     options.AddPolicy("AdminOnly", policy => policy.RequireRole("Admin"));
     options.AddPolicy("ApiRead",   policy => policy.RequireClaim("scope", "api.read"));
+    // Authenticate both schemes so the JWT's roles and scope survive, and demand
+    // the claim that only a validated client certificate produces.
     options.AddPolicy("ServiceCertificate", policy =>
-        policy.AddAuthenticationSchemes(CertificateAuthenticationDefaults.AuthenticationScheme)
-              .RequireAuthenticatedUser());
+        policy.AddAuthenticationSchemes(
+                  CertificateAuthenticationDefaults.AuthenticationScheme,
+                  JwtBearerDefaults.AuthenticationScheme)
+              .RequireClaim("cert_subject"));
 });
 
 builder.Services.AddSingleton<RevokedTokenStore>();
@@ -92,18 +98,35 @@ builder.Services.AddServiceBusSender(builder.Configuration);
 
 var app = builder.Build();
 
+app.MapDefaultEndpoints();
+
 app.UseAuthentication();
 app.UseAuthorization();
 
 OrdersEndpoints.Map(app);
 
-app.MapGet("/api/debug/cert", (HttpContext ctx) =>
+app.MapGet("/api/debug/cert", (HttpContext ctx, IConfiguration config) =>
 {
-    var cert = ctx.Connection.ClientCertificate;
+    var cert   = ctx.Connection.ClientCertificate;
+    var pinned = config["Mtls:AllowedThumbprint"];
+    pinned     = string.IsNullOrWhiteSpace(pinned) ? null : pinned;
+
     return cert is null
-        ? Results.Ok(new { status = "no client certificate" })
-        : Results.Ok(new { subject = cert.Subject, thumbprint = cert.Thumbprint, expires = cert.NotAfter });
+        ? Results.Ok(new { status = "no client certificate", pinnedThumbprint = pinned, pinMatches = false })
+        : Results.Ok(new
+        {
+            subject          = cert.Subject,
+            thumbprint       = cert.Thumbprint,
+            expires          = cert.NotAfter,
+            pinnedThumbprint = pinned,
+            pinMatches       = pinned is not null && string.Equals(cert.Thumbprint, pinned, StringComparison.OrdinalIgnoreCase)
+        });
 });
+
+// Which message-encryption keys this API holds and which one is active; ids only, never values.
+app.MapGet("/api/encryption/keys", (EncryptionService encryption) =>
+    encryption.KeyIds.Select(id => new { id, isActive = id == encryption.ActiveKeyId }))
+.RequireAuthorization("AdminOnly");
 
 app.MapGet("/api/keys", (KeyStore store) =>
     store.AllKeys.Select(k => new

@@ -1,41 +1,110 @@
 @model IEnumerable<Web.Models.Order>
+@inject Microsoft.Extensions.Configuration.IConfiguration Config
 @{
-    ViewData["Title"] = "Orders";
+	ViewData["Title"] = "Orders";
+
+	var Orders = Model?.ToList() ?? [];
+	var Total = Orders.Sum(Order => Order.Amount);
+	var Failure = ViewData["Failure"] as Web.Services.OrdersFailure;
+	var OrdersApiUrl = (Config["services:ordersapi:https:0"] ?? "the Orders API").TrimEnd('/');
 }
 
-<h1 class="h3 mb-4">Orders <small class="text-muted fs-6">via OrdersApi (JWT forwarding)</small></h1>
+<div class="of-page-head">
+	<div>
+		<h1>Orders <span class="of-chip of-chip--neutral">via OrdersApi</span></h1>
+		<p>Every order in the workspace, newest first.</p>
+	</div>
+	<div class="of-page-head-actions">
+		<a asp-controller="Orders" asp-action="Me" class="btn btn-outline-secondary">My orders</a>
+		<a asp-controller="Home" asp-action="Index" class="btn btn-outline-secondary">Back to dashboard</a>
+	</div>
+</div>
 
-@if (Model is null || !Model.Any())
-{
-    <div class="alert alert-warning">
-        <strong>No orders returned.</strong>
-    </div>
-}
-else
-{
-    <table class="table table-striped table-hover">
-        <thead class="table-dark">
-            <tr>
-                <th>ID</th>
-                <th>Description</th>
-                <th>Owner</th>
-                <th class="text-end">Amount</th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach (var order in Model)
-            {
-                <tr>
-                    <td>@order.Id</td>
-                    <td>@order.Description</td>
-                    <td>@order.Owner</td>
-                    <td class="text-end">@order.Amount.ToString("C")</td>
-                </tr>
-            }
-        </tbody>
-    </table>
-    <p class="text-muted small">
-        Fetched from <code>GET https://localhost:7202/orders</code> with a JWT silently forwarded
-        by <code>OrdersApiClient</code>.
-    </p>
-}
+<div class="of-card">
+	<div class="of-card-head">
+		<div>
+			<h2>All orders</h2>
+			@if (Failure is null)
+			{
+				<p>@Orders.Count order@(Orders.Count == 1 ? "" : "s") &middot; @Total.ToString("C") total</p>
+			}
+			else
+			{
+				<p>The orders could not be loaded</p>
+			}
+		</div>
+	</div>
+
+	@if (Failure is not null)
+	{
+		<div class="of-empty of-empty--danger">
+			<span class="of-empty-icon">
+				<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4 2.5 20h19z" /><path d="M12 10v4" /><path d="M12 17.5h.01" /></svg>
+			</span>
+			<h2>@Failure.Headline</h2>
+			<p>@Failure.Explanation</p>
+			<div class="d-flex flex-wrap gap-2 justify-content-center">
+				@if (Failure.PostAction is not null)
+				{
+					<form asp-controller="Orders" asp-action="@Failure.PostAction" method="post" class="d-inline">
+						@Html.AntiForgeryToken()
+						<button type="submit" class="btn btn-primary">@Failure.PostText</button>
+					</form>
+				}
+				<a asp-controller="@Failure.LinkController" asp-action="@Failure.LinkAction" asp-fragment="@Failure.LinkFragment" class="btn @(Failure.PostAction is null ? "btn-primary" : "btn-outline-secondary")">@Failure.LinkText</a>
+				<a asp-controller="Orders" asp-action="Index" class="btn btn-outline-secondary">Try again</a>
+			</div>
+		</div>
+	}
+	else if (Orders.Count == 0)
+	{
+		<div class="of-empty">
+			<span class="of-empty-icon">
+				<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5z" /><path d="M3 8l9 5 9-5" /><path d="M12 13v8" /></svg>
+			</span>
+			<h2>No orders returned</h2>
+			<p>The Orders API returned nothing. Check that <code>OrdersApi</code> is running at <code>@OrdersApiUrl</code> and that the forwarded JWT is accepted.</p>
+			<a asp-controller="Home" asp-action="Index" class="btn btn-outline-secondary">Back to dashboard</a>
+		</div>
+	}
+	else
+	{
+		<div class="of-table-wrap">
+			<table class="of-table">
+				<thead>
+					<tr>
+						<th>Order</th>
+						<th>Item</th>
+						<th>Owner</th>
+						<th>Status</th>
+						<th class="of-amount">Amount</th>
+					</tr>
+				</thead>
+				<tbody>
+					@foreach (var Order in Orders)
+					{
+						var Status = ViewHelpers.OrderStatus(Order.Id);
+
+						<tr>
+							<td class="of-num">#@Order.Id.ToString("D4")</td>
+							<td class="of-cell-strong">@Order.Description</td>
+							<td>
+								<span class="of-owner">
+									<span class="of-avatar of-avatar-sm of-avatar-@ViewHelpers.AvatarHue(Order.Owner)">@ViewHelpers.Initials(Order.Owner)</span>
+									@Order.Owner
+								</span>
+							</td>
+							<td><span class="of-status of-status--@Status.ToLowerInvariant()">@Status</span></td>
+							<td class="of-amount">@Order.Amount.ToString("C")</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+
+		<div class="of-card-foot">
+			Fetched from <code>GET @OrdersApiUrl/orders</code> with a JWT silently forwarded
+			by <code>OrdersApiClient</code>.
+		</div>
+	}
+</div>

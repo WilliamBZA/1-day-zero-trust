@@ -17,7 +17,7 @@ public sealed class EncryptionService
 		_keys = entries.ToDictionary(
 			e => e["Id"]!,
 			e => Convert.FromBase64String(e["Value"]!));
-		_activeKeyId = entries.First(e => e["IsActive"] == "true")["Id"]!;
+		_activeKeyId = entries.First(e => string.Equals(e["IsActive"], "true", StringComparison.OrdinalIgnoreCase))["Id"]!;
 	}
 
 	public (string KeyId, string Ciphertext) Encrypt(string plaintext)

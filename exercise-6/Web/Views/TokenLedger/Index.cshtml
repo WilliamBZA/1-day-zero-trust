@@ -1,61 +1,178 @@
-@model IReadOnlyList<Web.Services.IssuedToken>
+@model IReadOnlyList<Web.Controllers.LedgerRow>
 @{
-	ViewData["Title"] = "Token Ledger";
+	ViewData["Title"] = "Token ledger";
+
+	var Rows = Model?.ToList() ?? [];
+
+	static string RevokeWords(Web.Services.RevokeOutcome? Revoke) => Revoke switch
+	{
+		null => "",
+		{ Status: null } => "Orders API not reachable",
+		{ Status: 200 } => "Revoked",
+		{ Status: 400 } => "The token has no jti — TODO 1",
+		{ Status: 500, ExceptionType: "NotImplementedException" } => "RevokedTokenStore threw NotImplementedException — TODO 2a",
+		{ Status: 500 } => $"The Orders API failed (500){(Revoke.ExceptionType is null ? "" : " · " + Revoke.ExceptionType)}",
+		_ => $"The Orders API refused the call ({Revoke.Status})"
+	};
+
+	static string Verdict(Web.Services.ProbeVerdict Probe) => Probe.Status switch
+	{
+		null => "Not reachable",
+		>= 200 and < 300 => $"Accepted ({Probe.Status})",
+		401 or 403 => $"Rejected ({Probe.Status})",
+		_ => $"Failed ({Probe.Status}{(Probe.ExceptionType is null ? "" : " · " + Probe.ExceptionType)})"
+	};
+
+	static string VerdictClass(Web.Services.ProbeVerdict Probe) => Probe.Status switch
+	{
+		>= 200 and < 300 => "text-success",
+		null => "text-muted",
+		_ => "text-danger-emphasis"
+	};
 }
 
-<h1 class="h3 mb-4">Token Ledger</h1>
-
-<p class="text-muted">
-	All non-expired JWTs issued by this server. Revoking a token causes OrdersApi to reject it
-	even though the signature is still valid — this is the point of exercise 6.
-</p>
-
-@if (!Model.Any())
-{
-	<div class="alert alert-secondary">No tokens issued yet. Browse to JWT Browser or Orders to generate one.</div>
-}
-else
-{
-	<div class="table-responsive">
-		<table class="table table-bordered table-hover align-middle">
-			<thead class="table-dark">
-				<tr>
-					<th>JTI</th>
-					<th>User</th>
-					<th>Issued (UTC)</th>
-					<th>Expires (UTC)</th>
-					<th></th>
-				</tr>
-			</thead>
-			<tbody>
-				@foreach (var token in Model)
-				{
-					bool hasJti = token.Jti.Length == 36; @* Guid format *@
-					<tr>
-						<td class="font-monospace small">@(hasJti ? token.Jti : "(no jti)")</td>
-						<td>@token.Username</td>
-						<td class="text-nowrap">@token.IssuedAt.ToString("HH:mm:ss")</td>
-						<td class="text-nowrap">@token.ExpiresAt.ToString("HH:mm:ss")</td>
-						<td>
-							@if (hasJti)
-							{
-								<form asp-action="Revoke" method="post" class="d-inline">
-									@Html.AntiForgeryToken()
-									<input type="hidden" name="jti" value="@token.Jti" />
-									<button type="submit" class="btn btn-sm btn-danger"
-											onclick="return confirm('Revoke token for @token.Username?')">
-										Revoke
-									</button>
-								</form>
-							}
-							else
-							{
-								<span class="text-muted small">—</span>
-							}
-						</td>
-					</tr>
-				}
-			</tbody>
-		</table>
+<div class="of-page-head">
+	<div>
+		<h1>Token ledger <span class="of-chip of-chip--neutral">admin</span></h1>
+		<p>Every non-expired JWT issued by this server, and what the Orders API says about it.</p>
 	</div>
-}
+	<div class="of-page-head-actions align-items-center">
+		<a asp-controller="Verify" asp-action="Index" class="btn btn-outline-secondary">Check my progress</a>
+		<a asp-controller="JwtBrowser" asp-action="Index" class="btn btn-outline-secondary">Open token inspector</a>
+	</div>
+</div>
+
+<div class="of-card">
+	<div class="of-card-head">
+		<div>
+			<h2>Issued tokens</h2>
+			<p>@Rows.Count token@(Rows.Count == 1 ? "" : "s") currently live</p>
+		</div>
+	</div>
+
+	@if (Rows.Count == 0)
+	{
+		<div class="of-empty">
+			<span class="of-empty-icon">
+				<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 9l3 3-3 3" /><path d="M12.5 15H17" /></svg>
+			</span>
+			<h2>No tokens issued yet</h2>
+			<p>Browse to the token inspector or the orders page to mint one, then come back here.</p>
+			<a asp-controller="JwtBrowser" asp-action="Index" class="btn btn-primary">Open token inspector</a>
+		</div>
+	}
+	else
+	{
+		<div class="of-table-wrap">
+			<table class="of-table">
+				<thead>
+					<tr>
+						<th>JTI</th>
+						<th>User</th>
+						<th>Issued (UTC)</th>
+						<th>Expires (UTC)</th>
+						<th>Status</th>
+						<th>Revoke outcome</th>
+						<th>Last check</th>
+						<th class="of-amount">Action</th>
+					</tr>
+				</thead>
+				<tbody>
+					@foreach (var Row in Rows)
+					{
+						var Token = Row.Token;
+						var HasJti = Token.Jti.Length == 36; @* Guid format *@
+
+						<tr>
+							<td class="of-num">
+								@if (HasJti)
+								{
+									@Token.Jti
+								}
+								else
+								{
+									<span class="of-chip of-chip--neutral">no jti</span>
+								}
+							</td>
+							<td>
+								<span class="of-owner">
+									<span class="of-avatar of-avatar-sm of-avatar-@ViewHelpers.AvatarHue(Token.Username)">@ViewHelpers.Initials(Token.Username)</span>
+									@Token.Username
+								</span>
+							</td>
+							<td class="of-num">@Token.IssuedAt.ToString("HH:mm:ss")</td>
+							<td class="of-num">@Token.ExpiresAt.ToString("HH:mm:ss")</td>
+							<td>
+								@if (Token.RevokedAt is { } RevokedAt)
+								{
+									<span class="of-status text-danger-emphasis bg-danger-subtle border-danger-subtle">Revoked &middot; @RevokedAt.ToString("HH:mm:ss")</span>
+								}
+								else
+								{
+									<span class="of-status of-status--paid">Live</span>
+								}
+								@if (Token.Retired)
+								{
+									<div class="small text-muted mt-1">replaced by a newer token</div>
+								}
+							</td>
+							<td>
+								@if (Row.Revoke is not null)
+								{
+									<div class="small">@RevokeWords(Row.Revoke)</div>
+									<div class="small text-muted of-num">@Row.Revoke.At.ToString("HH:mm:ss")</div>
+								}
+								else
+								{
+									<span class="text-muted">&mdash;</span>
+								}
+							</td>
+							<td>
+								@if (Row.Check is not null)
+								{
+									<div class="small"><code>/orders</code> <span class="@VerdictClass(Row.Check.Orders)">@Verdict(Row.Check.Orders)</span></div>
+									<div class="small"><code>/orders/me</code> <span class="@VerdictClass(Row.Check.Me)">@Verdict(Row.Check.Me)</span></div>
+									<div class="small text-muted of-num">@Row.Check.At.ToString("HH:mm:ss")</div>
+								}
+								else
+								{
+									<span class="text-muted">&mdash;</span>
+								}
+							</td>
+							<td class="of-amount">
+								@if (HasJti)
+								{
+									<div class="d-flex flex-wrap gap-1 justify-content-end">
+										<form asp-action="Check" method="post" class="d-inline">
+											@Html.AntiForgeryToken()
+											<input type="hidden" name="jti" value="@Token.Jti" />
+											<button type="submit" class="btn btn-sm btn-outline-secondary">Check</button>
+										</form>
+										<form asp-action="Revoke" method="post" class="d-inline">
+											@Html.AntiForgeryToken()
+											<input type="hidden" name="jti" value="@Token.Jti" />
+											<button type="submit" class="btn btn-sm btn-outline-danger"
+													onclick="return confirm('Revoke token for @Token.Username?')">
+												Revoke
+											</button>
+										</form>
+									</div>
+								}
+								else
+								{
+									<span class="text-muted">&mdash;</span>
+								}
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+
+		<div class="of-card-foot">
+			Revoking a token makes <code>OrdersApi</code> reject it even though the signature is still
+			valid &mdash; that is the point of exercise 6. <strong>Check</strong> sends that exact token to
+			<code>/orders</code> and <code>/orders/me</code> and shows what each endpoint answers.
+		</div>
+	}
+</div>

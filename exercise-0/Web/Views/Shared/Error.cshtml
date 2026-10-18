@@ -1,0 +1,32 @@
+@model Web.Models.ErrorViewModel
+@{
+	ViewData["Title"] = "Something went wrong";
+}
+
+<div class="of-card mb-4">
+	<div class="of-empty of-empty--danger">
+		<span class="of-empty-icon">
+			<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4 2.5 20h19z" /><path d="M12 10v4" /><path d="M12 17.5h.01" /></svg>
+		</span>
+		<h2>An error occurred while processing your request</h2>
+		<p>The page could not be completed. Try again, and if it keeps happening pass the request ID below to support.</p>
+
+		@if (Model.ShowRequestId)
+		{
+			<p class="of-note mb-3">Request ID <code>@Model.RequestId</code></p>
+		}
+
+		<a asp-controller="Home" asp-action="Index" class="btn btn-primary">Back to the concept map</a>
+	</div>
+</div>
+
+<div class="of-callout">
+	<span class="of-callout-icon">
+		<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5" /><path d="M12 7.5h.01" /></svg>
+	</span>
+	<span>
+		<strong>Development mode.</strong>
+		Setting <code>ASPNETCORE_ENVIRONMENT</code> to <code>Development</code> and restarting the app shows detailed error information.
+		Never enable it for a deployed application &mdash; it can leak sensitive detail from exceptions to end users.
+	</span>
+</div>

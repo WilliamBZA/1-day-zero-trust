@@ -11,6 +11,8 @@ using SecurityHelper;
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.AddServiceDefaults();
+
 builder.WebHost.ConfigureKestrel(serverOptions =>
 {
     serverOptions.ConfigureHttpsDefaults(httpsOptions =>
@@ -53,7 +55,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                     return Task.CompletedTask;
                 }
 
-                // ── Exercise 13, TODO 4 ──────────────────────────────────────
+                // ── Exercise 12, TODO 4 ──────────────────────────────────────
                 // GOAL: Add optional thumbprint pinning so a specific certificate
                 // is enforced after rotation. Leave Mtls:AllowedThumbprint empty
                 // in appsettings.json during Phases 1–5; populate it in Phase 6
@@ -62,7 +64,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                 // HINT 1 — Read config["Mtls:AllowedThumbprint"]. If non-empty,
                 //           compare it to ctx.ClientCertificate.Thumbprint using
                 //           OrdinalIgnoreCase. Call ctx.Fail() if they don't match.
-                // HINT 3 — See solutions/exercise-13/ for the full implementation.
+                // HINT 2 — See solutions/exercise-12/ for the full implementation.
                 //
                 // YOUR CODE STARTS HERE ↓
 
@@ -85,9 +87,13 @@ builder.Services.AddAuthorization(options =>
         .Build();
     options.AddPolicy("AdminOnly", policy => policy.RequireRole("Admin"));
     options.AddPolicy("ApiRead",   policy => policy.RequireClaim("scope", "api.read"));
+    // Authenticate both schemes so the JWT's roles and scope survive, and demand
+    // the claim that only a validated client certificate produces.
     options.AddPolicy("ServiceCertificate", policy =>
-        policy.AddAuthenticationSchemes(CertificateAuthenticationDefaults.AuthenticationScheme)
-              .RequireAuthenticatedUser());
+        policy.AddAuthenticationSchemes(
+                  CertificateAuthenticationDefaults.AuthenticationScheme,
+                  JwtBearerDefaults.AuthenticationScheme)
+              .RequireClaim("cert_subject"));
 });
 
 builder.Services.AddSingleton<RevokedTokenStore>();
@@ -99,18 +105,35 @@ builder.Services.AddServiceBusSender(builder.Configuration);
 
 var app = builder.Build();
 
+app.MapDefaultEndpoints();
+
 app.UseAuthentication();
 app.UseAuthorization();
 
 OrdersEndpoints.Map(app);
 
-app.MapGet("/api/debug/cert", (HttpContext ctx) =>
+app.MapGet("/api/debug/cert", (HttpContext ctx, IConfiguration config) =>
 {
-    var cert = ctx.Connection.ClientCertificate;
+    var cert   = ctx.Connection.ClientCertificate;
+    var pinned = config["Mtls:AllowedThumbprint"];
+    pinned     = string.IsNullOrWhiteSpace(pinned) ? null : pinned;
+
     return cert is null
-        ? Results.Ok(new { status = "no client certificate" })
-        : Results.Ok(new { subject = cert.Subject, thumbprint = cert.Thumbprint, expires = cert.NotAfter });
+        ? Results.Ok(new { status = "no client certificate", pinnedThumbprint = pinned, pinMatches = false })
+        : Results.Ok(new
+        {
+            subject          = cert.Subject,
+            thumbprint       = cert.Thumbprint,
+            expires          = cert.NotAfter,
+            pinnedThumbprint = pinned,
+            pinMatches       = pinned is not null && string.Equals(cert.Thumbprint, pinned, StringComparison.OrdinalIgnoreCase)
+        });
 });
+
+// Which message-encryption keys this API holds and which one is active; ids only, never values.
+app.MapGet("/api/encryption/keys", (EncryptionService encryption) =>
+    encryption.KeyIds.Select(id => new { id, isActive = id == encryption.ActiveKeyId }))
+.RequireAuthorization("AdminOnly");
 
 app.MapGet("/api/keys", (KeyStore store) =>
     store.AllKeys.Select(k => new
@@ -135,7 +158,7 @@ app.MapPost("/api/revoke", (RevokeRequest req, RevokedTokenStore store) =>
 })
 .RequireAuthorization("AdminOnly");
 
-// ── Exercise 13, TODO 3 ────────────────────────────────────────────────────────
+// ── Exercise 12, TODO 3 ────────────────────────────────────────────────────────
 // GOAL: Implement the breach response endpoint. An admin reports a compromised
 // username; the endpoint looks up that user's most recent JTI from
 // RecentTokenStore and immediately revokes it — no raw token required.
@@ -145,7 +168,7 @@ app.MapPost("/api/revoke", (RevokeRequest req, RevokedTokenStore store) =>
 //           and return 200 with the revoked JTI and username.
 // HINT 2 — Keep .RequireAuthorization("AdminOnly") — only admins can trigger
 //           an incident response.
-// HINT 3 — See solutions/exercise-13/ for the full implementation.
+// HINT 3 — See solutions/exercise-12/ for the full implementation.
 //
 // YOUR CODE STARTS HERE ↓
 app.MapPost("/api/security/incident",

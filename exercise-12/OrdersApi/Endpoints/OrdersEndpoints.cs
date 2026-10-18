@@ -40,14 +40,14 @@ public static class OrdersEndpoints
         logger.LogInformation("GET /orders — user={User} roles=[{Roles}]",
             user.Identity!.Name, string.Join(", ", roles));
 
-        // ── Exercise 13, TODO 2 ────────────────────────────────────────────────
+        // ── Exercise 12, TODO 2 ────────────────────────────────────────────────
         // GOAL: Record each request's JTI and expiry so the incident endpoint
         // can revoke a user's token by username, without the raw token string.
         //
         // HINT 1 — Read the exp claim with user.FindFirstValue(JwtRegisteredClaimNames.Exp).
         //           Convert from Unix timestamp using DateTimeOffset.FromUnixTimeSeconds.
         //           Call recentTokenStore.Record(username, jti, expiry).
-        // HINT 3 — See solutions/exercise-13/ for the full implementation.
+        // HINT 2 — See solutions/exercise-12/ for the full implementation.
         //
         // YOUR CODE STARTS HERE ↓
 
@@ -99,12 +99,12 @@ public static class OrdersEndpoints
         logger.LogInformation("GET /orders/me — user={User} roles=[{Roles}]",
             user.Identity!.Name, string.Join(", ", roles));
 
-        // ── Exercise 13, TODO 2 (continued) ───────────────────────────────────
+        // ── Exercise 12, TODO 2 (continued) ───────────────────────────────────
         // GOAL: Same as GetAllOrders — record the JTI in GetMyOrders too so
         // all authenticated endpoints contribute to the incident store.
         //
         // HINT 1 — Apply the same Record() call from TODO 2 above.
-        // HINT 3 — See solutions/exercise-13/ for the full implementation.
+        // HINT 2 — See solutions/exercise-12/ for the full implementation.
         //
         // YOUR CODE STARTS HERE ↓
 

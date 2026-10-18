@@ -12,7 +12,7 @@ public sealed class KeyStore
 			.Select(e => (SecurityKey)new SymmetricSecurityKey(
 				Encoding.UTF8.GetBytes(e["Value"]!)) { KeyId = e["Id"] })
 			.ToList();
-		ActiveKeyId = entries.First(e => e["IsActive"] == "true")["Id"]!;
+		ActiveKeyId = entries.First(e => string.Equals(e["IsActive"], "true", StringComparison.OrdinalIgnoreCase))["Id"]!;
 	}
 
 	public IReadOnlyList<SecurityKey> AllKeys { get; }

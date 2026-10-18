@@ -1,0 +1,269 @@
+@inject Microsoft.Extensions.Configuration.IConfiguration Config
+@{
+	ViewData["Title"] = "Exercise 10";
+
+	// Live progress needs the admin-only Verify/Status; everyone else gets the sign-in note.
+	var IsAdmin = User.IsInRole("Admin");
+
+	// Links follow the ports this copy runs on, so the exercise and solution apps can share this text.
+	var WebUrl = $"{Context.Request.Scheme}://{Context.Request.Host}";
+	var OrdersApiUrl = (Config["services:ordersapi:https:0"] ?? $"https://localhost:{(Context.Request.Host.Port ?? 443) + 1}").TrimEnd('/');
+	var ReportsUrl = (Config["services:reportsservice:https:0"] ?? $"https://localhost:{(Context.Request.Host.Port ?? 443) + 2}").TrimEnd('/');
+}
+
+<div class="of-page-head">
+	<div>
+		<h1>Exercise 10 &mdash; AES-256-GCM message encryption</h1>
+		<p>Topic 8 · Securing async messaging</p>
+	</div>
+	<div class="of-page-head-actions align-items-center">
+		<a asp-controller="Verify" asp-action="Index" class="btn btn-primary">Check my progress</a>
+		<span class="of-chip of-chip--neutral">2 TODOs</span>
+	</div>
+</div>
+
+<div class="of-callout of-callout--brand mb-4">
+	<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5" /><path d="M12 8h.01" /></svg></span>
+	<div>
+		<p class="mb-2">TLS protects a message on its way to Service Bus and on its way out again — but inside the broker it sits in plain text. Anyone with read access to the namespace can see who queried what, and can copy the OBO token straight out of the body.</p>
+		<p class="mb-0">You will encrypt the whole message body with AES-256-GCM before it is published and decrypt it in the Reports Service. <code>EncryptionService</code> (multi-key, returning <code>(KeyId, Ciphertext)</code>) is pre-built in both services, with its keys under <code>Encryption:Keys</code> in each <code>appsettings.json</code>. The ID of the key used travels with the message as an <code>x-key-id</code> property, so keys can be rotated the same way as the JWT <code>kid</code>.</p>
+	</div>
+</div>
+
+<div class="row g-4 mb-4">
+	<div class="col-lg-7">
+		<div class="of-card h-100">
+			<div class="of-card-head">
+				<div>
+					<h2>Before you start</h2>
+					<p>Open, run, sign in.</p>
+				</div>
+			</div>
+			<div class="of-card-body">
+				<ol class="ps-3 mb-0">
+					<li class="mb-1">Open <code>exercise-10/Exercise10.slnx</code> in Visual Studio (or VS Code / Rider).</li>
+					<li class="mb-1">Set <strong>AppHost</strong> as the startup project and run it (F5), or <code>dotnet run --project exercise-10/AppHost</code>. The Aspire dashboard lists every service; the URLs are also on the right.</li>
+					<li class="mb-1">Demo accounts: <code>alice</code> / <code>Pass123$</code> (Admin) and <code>bob</code> / <code>Pass123$</code> (User).</li>
+					<li class="mb-1">First time only: trust the HTTPS development certificate with <code>dotnet dev-certs https --trust</code>.</li>
+					<li class="mb-1">Paste the Azure Service Bus connection string you were given into <code>ServiceBus:ConnectionString</code> in both <code>OrdersApi/appsettings.json</code> and <code>ReportsService/appsettings.json</code>, replacing <code>&lt;your-connection-string&gt;</code>.</li>
+				</ol>
+				<p class="of-note">Before you change anything, both ends are placeholders: the Orders API publishes an empty body and the Reports Service "decrypts" it to an empty string, so no audit entries appear. Sign in as alice, open <strong>Orders</strong> and then the <a asp-controller="AuditLog" asp-action="Index">Audit log</a> under <strong>Workspace</strong>: its <em>Broker view</em> column shows what a queue observer sees, and every check below happens there. Each TODO also shows a live status on this page; <a asp-controller="Verify" asp-action="Index">Verify</a> gives the reasoning.</p>
+			</div>
+		</div>
+	</div>
+	<div class="col-lg-5">
+		<div class="of-card h-100">
+			<div class="of-card-head">
+				<div>
+					<h2>Services</h2>
+					<p>Where this copy of the exercise is running.</p>
+				</div>
+			</div>
+			<table class="of-deftable">
+				<tbody>
+					<tr><th>Web</th><td><code>@(WebUrl)</code></td></tr>
+					<tr><th>Orders API</th><td><code>@(OrdersApiUrl)</code></td></tr>
+					<tr><th>Reports Service</th><td><code>@(ReportsUrl)</code></td></tr>
+					<tr><th>Projects</th><td><code>Web</code> <code>OrdersApi</code> <code>ReportsService</code></td></tr>
+				</tbody>
+			</table>
+		</div>
+	</div>
+</div>
+
+<div class="of-section-head">
+	<h2>TODOs</h2>
+	<div class="d-flex flex-wrap gap-1"><a class="of-chip of-chip--neutral text-decoration-none" href="#todo-1">1</a><a class="of-chip of-chip--neutral text-decoration-none" href="#todo-2">2</a></div>
+	<span id="ProgressReconnecting" class="of-chip of-chip--neutral ms-auto" hidden>Reconnecting&hellip;</span>
+	<span id="ProgressNote" class="of-note m-0 ms-auto" hidden="@(IsAdmin ? "hidden" : null)"><a href="@Url.Action("Login", "Account", new { ReturnUrl = Url.Action("Index", "Exercise") })">Sign in as alice</a> to see live progress.</span>
+</div>
+
+<div class="of-card mb-3" id="todo-1">
+	<div class="of-card-head">
+		<span class="of-chip">TODO 1</span>
+		<div>
+			<h3>Encrypt before publishing</h3>
+			<p><code>OrdersApi/Endpoints/OrdersEndpoints.cs</code></p>
+		</div>
+		<div class="ms-auto d-flex align-items-center gap-2" data-progress="1" hidden>
+			<span class="of-status of-status--pending" data-progress-pill>Checking&hellip;</span>
+			<a class="small" asp-controller="Verify" asp-action="Index" asp-fragment="todo-1">Why?</a>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<p class="mb-2"><strong>Goal.</strong> In <code>GetAllOrders</code>, encrypt the serialized message so nobody with access to the queue can read it.</p>
+		<p class="mb-1 mt-3"><strong>Hints</strong></p>
+		<ul class="mb-3">
+			<li>Replace the <code>(&quot;&quot;, &quot;&quot;)</code> placeholder with <code>encryptionService.Encrypt(json)</code> — it returns <code>(string KeyId, string Ciphertext)</code>, so <code>var (keyId, encrypted) = encryptionService.Encrypt(json);</code></li>
+			<li>The rest of the block is already there: the ciphertext is the body with <code>ContentType = &quot;application/octet-stream&quot;</code>, <code>MessageId = messageId</code> keeps the exercise 9 binding, and <code>ApplicationProperties[&quot;x-key-id&quot;] = keyId</code> tells the receiver which key to use.</li>
+		</ul>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+			<div><strong>Expected result.</strong> The queue now holds Base64 ciphertext. In the <a asp-controller="AuditLog" asp-action="Index">Audit log</a> a new row's <em>Broker view</em> reads <strong>ciphertext &middot; &hellip; bytes &middot; x-key-id enc-key-v1</strong> instead of <em>empty body &middot; no key id</em>. The Reports Service still records nothing &mdash; its decrypt step is a placeholder until TODO 2 &mdash; so the row stays <em>Pending</em> while the broker redelivers it and then reads <em>Rejected &middot; Processing failed repeatedly (MaxDeliveryCountExceeded)</em> with the note that the body was never decrypted (JsonException).</div>
+		</div>
+	</div>
+</div>
+
+<div class="of-card mb-3" id="todo-2">
+	<div class="of-card-head">
+		<span class="of-chip">TODO 2</span>
+		<div>
+			<h3>Decrypt on receipt</h3>
+			<p><code>ReportsService/Worker.cs</code></p>
+		</div>
+		<div class="ms-auto d-flex align-items-center gap-2" data-progress="2" hidden>
+			<span class="of-status of-status--pending" data-progress-pill>Checking&hellip;</span>
+			<a class="small" asp-controller="Verify" asp-action="Index" asp-fragment="todo-2">Why?</a>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<p class="mb-2"><strong>Goal.</strong> At the top of <code>ProcessMessageAsync</code>, decrypt the body with the key named by <code>x-key-id</code> before anything else reads it. Anything that does not decrypt is dead-lettered.</p>
+		<p class="mb-1 mt-3"><strong>Hints</strong></p>
+		<ul class="mb-3">
+			<li>Replace <code>json = &quot;&quot;</code> with <code>json = _encryptionService.Decrypt(args.Message.Body.ToString(), k.ToString()!);</code></li>
+			<li>The missing-<code>x-key-id</code> check (<code>&quot;MissingKeyId&quot;</code>) and the <code>try</code> / <code>catch</code> that dead-letters <code>&quot;DecryptionFailed&quot;</code> on <code>CryptographicException</code> or <code>KeyNotFoundException</code> are already written.</li>
+			<li>AES-GCM carries an authentication tag, so a single changed byte makes decryption fail instead of producing garbage.</li>
+		</ul>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+			<div><strong>Expected result.</strong> The row reads <strong>Verified</strong> in the <a asp-controller="AuditLog" asp-action="Index">Audit log</a> while its Broker view still shows only ciphertext: the broker never sees the message, the Reports Service does. <strong>Send test event &rarr; Tampered ciphertext</strong> is <em>Rejected &middot; Could not decrypt (DecryptionFailed)</em>.</div>
+		</div>
+	</div>
+</div>
+
+<div class="of-section-head mt-4"><h2>Validate</h2></div>
+
+<div class="of-card mb-3">
+	<div class="of-card-head"><div><h3>Normal flow</h3></div></div>
+	<div class="of-card-body">
+		<ol class="ps-3 mb-3">
+			<li class="mb-1">Sign in as <code>alice</code> and open <strong>Orders</strong>. Each view publishes one message for the Reports Service.</li>
+			<li class="mb-1">Open the <a asp-controller="AuditLog" asp-action="Index">Audit log</a> and read the new row's <em>Broker view</em>: <em>empty body &middot; no key id</em> on the starting code, <strong>ciphertext &middot; N bytes &middot; x-key-id enc-key-v1</strong> after TODO 1.</li>
+			<li class="mb-1">With TODO 2 done the row's delivery status becomes <strong>Verified</strong> &mdash; the Reports Service decrypted what the broker could not read.</li>
+		</ol>
+		<p class="mb-3">Prefer the terminal? The same flow from the command line:</p>
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				PowerShell
+			</div>
+<pre><code>$Body  = @@{ username = 'alice'; password = 'Pass123$' } | ConvertTo-Json
+$Token = (Invoke-RestMethod -Method Post @(WebUrl)/api/auth/token -ContentType 'application/json' -Body $Body).accessToken
+curl.exe -sk -o NUL -w &quot;%{http_code}\n&quot; @(OrdersApiUrl)/orders -H &quot;Authorization: Bearer $Token&quot;   # 200; one encrypted message published
+Start-Sleep 3
+curl.exe -sk @(ReportsUrl)/reports                                                           # alice's entry</code></pre>
+		</div>
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				Bash
+			</div>
+<pre><code>TOKEN=$(curl -sk -X POST @(WebUrl)/api/auth/token -H &quot;Content-Type: application/json&quot; \
+  -d '{&quot;username&quot;:&quot;alice&quot;,&quot;password&quot;:&quot;Pass123$&quot;}' | sed -E 's/.*&quot;accessToken&quot;:&quot;([^&quot;]+)&quot;.*/\1/')
+curl -sk -o /dev/null -w &quot;%{http_code}\n&quot; @(OrdersApiUrl)/orders -H &quot;Authorization: Bearer $TOKEN&quot;   # 200; one encrypted message published
+sleep 3
+curl -sk @(ReportsUrl)/reports                                                                  # alice's entry</code></pre>
+		</div>
+	</div>
+</div>
+
+<div class="of-card mb-3">
+	<div class="of-card-head"><div><h3>What the broker sees</h3></div></div>
+	<div class="of-card-body">
+		<p class="mb-3">The Audit log's <em>Broker view</em> column is exactly that: the body is unreadable Base64 of a stated size and the <code>x-key-id</code> property says <code>enc-key-v1</code> &mdash; nothing else about the message is visible without the key. To see a message wait, click <strong>Pause pipeline</strong> (maintenance mode), open <strong>Orders</strong>, and watch the row stay <em>Pending</em> until you <strong>Resume pipeline</strong>.</p>
+	</div>
+</div>
+
+<div class="of-card mb-3">
+	<div class="of-card-head"><div><h3>A tampered message is rejected</h3></div></div>
+	<div class="of-card-body">
+		<ol class="ps-3 mb-3">
+			<li class="mb-1">Open <strong>Send test event</strong> in the Audit log and choose <strong>Tampered ciphertext</strong>: a complete, valid message encrypted with the same key, with one byte of the ciphertext changed.</li>
+			<li class="mb-1">Expected: <em>Rejected &middot; Could not decrypt (DecryptionFailed)</em> &mdash; AES-GCM refuses a message whose authentication tag no longer matches.</li>
+		</ol>
+		<p class="mb-0">With TODO 2 missing the row never gets that far: the body is read as JSON and the message ends <em>Processing failed repeatedly</em>.</p>
+	</div>
+</div>
+
+<div class="of-callout mb-3">
+	<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+	<div><strong>Finished?</strong> Both TODO chips above read <strong>Done</strong>. <a asp-controller="Verify" asp-action="Index">Verify</a> explains each status.</div>
+</div>
+
+<div class="of-callout mt-4">
+	<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4" /><path d="m11 12 9-9" /><path d="m17 6 3 3" /></svg></span>
+	<div><strong>Stuck?</strong> The finished code is in <code>solutions/exercise-10/</code> &mdash; open <code>Exercise10-Solution.slnx</code>. Its Exercise page shows each answer with an explanation.</div>
+</div>
+
+@section Scripts {
+	@if (IsAdmin)
+	{
+	<script>
+		// Live status chips on the TODO cards. A signed-in admin polls Verify/Status;
+		// if the session turns out not to be one (expired cookie), the sign-in note
+		// takes over and polling stops.
+		(() => {
+			const StatusUrl = "@Url.Action("Status", "Verify")";
+			const PollMs    = 4000;
+
+			const Labels  = { done: "Done", notDone: "Not done", unknown: "Cannot tell yet" };
+			const Classes = {
+				done:    "of-status of-status--paid",
+				notDone: "of-status text-danger-emphasis bg-danger-subtle border-danger-subtle",
+				unknown: "of-status of-status--pending"
+			};
+
+			const Note      = document.getElementById("ProgressNote");
+			const Reconnect = document.getElementById("ProgressReconnecting");
+			const Slots     = document.querySelectorAll("[data-progress]");
+
+			function Render(Todo) {
+				const Slot = document.querySelector("[data-progress='" + Todo.key + "']");
+				if (!Slot) {
+					return;
+				}
+
+				const Pill = Slot.querySelector("[data-progress-pill]");
+				Pill.className = Classes[Todo.state] || Classes.unknown;
+				Pill.textContent = Labels[Todo.state] || Labels.unknown;
+				Pill.title = Todo.detail;
+				Slot.hidden = false;
+			}
+
+			async function Poll() {
+				try {
+					const Response = await fetch(StatusUrl, {
+						headers: { "X-Requested-With": "XMLHttpRequest", "Accept": "application/json" },
+						credentials: "same-origin",
+						redirect: "manual"
+					});
+
+					const Json = (Response.headers.get("content-type") || "").includes("json");
+
+					if (Response.type === "opaqueredirect" || Response.status === 401 || Response.status === 403 || (Response.ok && !Json)) {
+						// Not signed in as an admin: no pills, one note, no more polling.
+						Reconnect.hidden = true;
+						Slots.forEach((Slot) => { Slot.hidden = true; });
+						Note.hidden = false;
+						return;
+					}
+
+					if (!Response.ok || !Json) {
+						throw new Error("status " + Response.status);
+					}
+
+					(await Response.json()).todos.forEach(Render);
+					Note.hidden = true;
+					Reconnect.hidden = true;
+				} catch {
+					Reconnect.hidden = false;
+				}
+
+				setTimeout(Poll, PollMs);
+			}
+
+			Poll();
+		})();
+	</script>
+	}
+}

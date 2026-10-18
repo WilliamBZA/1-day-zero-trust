@@ -1,0 +1,86 @@
+@model IReadOnlyList<Web.Models.Order>
+
+@{
+	ViewData["Title"] = "Orders";
+
+	var Orders = Model ?? [];
+	var Total = Orders.Sum(Order => Order.Amount);
+}
+
+<div class="of-page-head">
+	<div>
+		<h1>Orders <span class="of-chip">PEP enforced here</span></h1>
+		<p>Every order in the workspace, newest first.</p>
+	</div>
+	<div class="of-page-head-actions">
+		<a asp-controller="Home" asp-action="Index" class="btn btn-outline-secondary">Back to concept map</a>
+	</div>
+</div>
+
+<div class="of-callout mb-4">
+	<span class="of-callout-icon">
+		<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg>
+	</span>
+	<span>
+		You reached this page because <code>AdminHandler</code> (PDP) returned <strong>Success</strong>
+		for your request. The <code>[Authorize(Policy = "AdminOnly")]</code> attribute on
+		<code>OrdersController</code> is the PEP &mdash; it blocked every request until the PDP confirmed
+		you have the Admin role.
+	</span>
+</div>
+
+<div class="of-card">
+	<div class="of-card-head">
+		<div>
+			<h2>All orders</h2>
+			<p>@Orders.Count order@(Orders.Count == 1 ? "" : "s") &middot; @Total.ToString("C") total</p>
+		</div>
+	</div>
+
+	@if (Orders.Count == 0)
+	{
+		<div class="of-empty">
+			<span class="of-empty-icon">
+				<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5z" /><path d="M3 8l9 5 9-5" /><path d="M12 13v8" /></svg>
+			</span>
+			<h2>No orders yet</h2>
+			<p>When orders are placed in this workspace they will show up here.</p>
+			<a asp-controller="Home" asp-action="Index" class="btn btn-outline-secondary">Back to concept map</a>
+		</div>
+	}
+	else
+	{
+		<div class="of-table-wrap">
+			<table class="of-table">
+				<thead>
+					<tr>
+						<th>Order</th>
+						<th>Item</th>
+						<th>Owner</th>
+						<th>Status</th>
+						<th class="of-amount">Amount</th>
+					</tr>
+				</thead>
+				<tbody>
+					@foreach (var Order in Orders)
+					{
+						var Status = ViewHelpers.OrderStatus(Order.Id);
+
+						<tr>
+							<td class="of-num">#@Order.Id.ToString("D4")</td>
+							<td class="of-cell-strong">@Order.Description</td>
+							<td>
+								<span class="of-owner">
+									<span class="of-avatar of-avatar-sm of-avatar-@ViewHelpers.AvatarHue(Order.Owner)">@ViewHelpers.Initials(Order.Owner)</span>
+									@Order.Owner
+								</span>
+							</td>
+							<td><span class="of-status of-status--@Status.ToLowerInvariant()">@Status</span></td>
+							<td class="of-amount">@Order.Amount.ToString("C")</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+	}
+</div>

@@ -1,0 +1,7 @@
+<SolutionLaunchProfiles>
+  <NewProfile Name="New Profile">
+    <Project Path="Web/Web.csproj">
+      <LaunchProfile>https</LaunchProfile>
+    </Project>
+  </NewProfile>
+</SolutionLaunchProfiles>

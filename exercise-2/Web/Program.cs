@@ -7,6 +7,8 @@ using Web.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.AddServiceDefaults();
+
 builder.Services.AddControllersWithViews().AddRazorRuntimeCompilation();
 builder.Services.AddSingleton<DemoUserStore>();
 builder.Services.AddSingleton<PasskeyCredentialStore>();
@@ -16,8 +18,8 @@ builder.Services.AddSession(o => o.IdleTimeout = TimeSpan.FromMinutes(5));
 
 builder.Services.AddSingleton(new Fido2NetLib.Fido2(new Fido2NetLib.Fido2Configuration
 {
-	ServerDomain = "localhost",
-	ServerName   = "Zero Trust Auth Demo",
+	RPID         = "localhost",
+	RPName       = "Zero Trust Auth Demo",
 	Origins      = new HashSet<string> { "https://localhost:7201" }
 }));
 
@@ -70,6 +72,8 @@ builder.Services
 	});
 
 var app = builder.Build();
+
+app.MapDefaultEndpoints();
 
 if (!app.Environment.IsDevelopment())
 {

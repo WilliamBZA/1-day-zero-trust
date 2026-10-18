@@ -1,4 +1,5 @@
 using System.Text;
+using Azure.Messaging.ServiceBus;
 using Microsoft.IdentityModel.Tokens;
 using AzureServiceBusHelper;
 using ReportsService;
@@ -6,8 +7,11 @@ using ReportsService.Data;
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.AddServiceDefaults();
+
 // Report storage
 builder.Services.AddSingleton<ReportStore>();
+builder.Services.AddSingleton<ProcessingErrorStore>();
 
 // OBO token validation parameters (used by Worker to validate incoming tokens)
 builder.Services.AddSingleton(new TokenValidationParameters
@@ -28,7 +32,57 @@ builder.Services.AddSingleton<Worker>();
 
 var app = builder.Build();
 
+app.MapDefaultEndpoints();
+
 app.MapGet("/reports", (ReportStore store) => store.All);
+
+// Pipeline status, maintenance mode, a peek at the dead-letter queue and the
+// exceptions the processor raised — the Audit log page in the Web app reads these.
+app.MapGet("/reports/status", (Worker Processor, ServiceBusOptions Options, ServiceBusPurger Purger) =>
+    PipelineStatus(Processor, Options, Purger));
+
+app.MapPost("/reports/processing", async (ProcessingRequest Request, Worker Processor, ServiceBusOptions Options, ServiceBusPurger Purger) =>
+{
+    if (Request.Paused)
+        await Processor.PauseAsync();
+    else
+        await Processor.ResumeAsync();
+
+    return PipelineStatus(Processor, Options, Purger);
+});
+
+app.MapGet("/reports/dead-letters", async (ServiceBusClient Client, ServiceBusOptions Options, CancellationToken Cancel) =>
+{
+    await using var Receiver = Client.CreateReceiver(
+        Options.QueueName,
+        new ServiceBusReceiverOptions { SubQueue = SubQueue.DeadLetter });
+
+    // Peeking locks and removes nothing. Peek returns oldest first, so page
+    // through the sub-queue and keep the newest twenty.
+    List<ServiceBusReceivedMessage> Newest = [];
+    long Next = 0;
+
+    while (true)
+    {
+        var Batch = await Receiver.PeekMessagesAsync(100, Next, Cancel);
+        if (Batch.Count == 0) break;
+
+        Next   = Batch[^1].SequenceNumber + 1;
+        Newest = [.. Newest.Concat(Batch).OrderByDescending(m => m.SequenceNumber).Take(20)];
+    }
+
+    return Newest.Select(m => new
+    {
+        MessageId      = m.MessageId,
+        Subject        = m.Subject,
+        Reason         = m.DeadLetterReason,
+        Description    = m.DeadLetterErrorDescription,
+        EnqueuedTime   = m.EnqueuedTime,
+        SequenceNumber = m.SequenceNumber
+    });
+});
+
+app.MapGet("/reports/errors", (ProcessingErrorStore Errors) => Errors.All);
 
 // Wire up the Service Bus processor to the Worker when the host starts/stops
 app.Lifetime.ApplicationStarted.Register(() =>
@@ -44,3 +98,12 @@ app.Lifetime.ApplicationStopping.Register(() =>
 });
 
 app.Run();
+
+static object PipelineStatus(Worker Processor, ServiceBusOptions Options, ServiceBusPurger Purger) => new
+{
+    Paused        = Processor.IsPaused,
+    QueueName     = Options.QueueName,
+    PurgedAtStart = Purger.Result
+};
+
+record ProcessingRequest(bool Paused);

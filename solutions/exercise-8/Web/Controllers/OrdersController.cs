@@ -1,3 +1,4 @@
+using System.Net;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -32,7 +33,19 @@ public sealed class OrdersController : Controller
 
         _ordersClient.SetToken(token.AccessToken);
 
-        var orders = await _ordersClient.GetAllOrdersAsync();
-        return View(orders ?? []);
+        try
+        {
+            var orders = await _ordersClient.GetAllOrdersAsync();
+            return View(orders ?? []);
+        }
+        catch (HttpRequestException Error) when (Error.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+        {
+            // The token was refused: say which key signed it instead of the generic error page.
+            ViewData["Rejection"] = new TokenRejection((int)Error.StatusCode!.Value, ViewHelpers.KeyId(token.AccessToken));
+            return View(Array.Empty<Models.Order>());
+        }
     }
 }
+
+/// <summary>What the Orders page shows when the Orders API refuses the user's token.</summary>
+public sealed record class TokenRejection(int Status, string? KeyId);

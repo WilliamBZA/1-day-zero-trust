@@ -6,7 +6,9 @@ namespace SecurityHelper;
 // encrypts them into EncryptedPayload, and nulls them in the envelope so the
 // broker only sees routing fields (EventType, OrderCount, Timestamp).
 //
-// HINT 1 — Create a sealed class that inherits from Attribute.
+// HINT 1 — Declare public sealed class SensitiveAttribute : Attribute. The name
+//           is fixed: EncryptionService already refers to it, which is why the
+//           solution does not compile until this TODO is done.
 //           Apply [AttributeUsage(AttributeTargets.Property)] to restrict it
 //           to property declarations only.
 // HINT 2 — See solutions/exercise-11/SecurityHelper for the full implementation.

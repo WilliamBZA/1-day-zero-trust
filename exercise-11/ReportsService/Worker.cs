@@ -17,6 +17,7 @@ public class Worker
     private readonly TokenValidationParameters _serviceTokenParams;
     private readonly ReportStore               _store;
     private readonly EncryptionService         _encryptionService;
+    private readonly ProcessingErrorStore      _errors;
     private          ILogger<Worker>?          _logger;
 
     public Worker(
@@ -24,13 +25,15 @@ public class Worker
         TokenValidationParameters validationParams,
         [FromKeyedServices("ServiceToken")] TokenValidationParameters serviceTokenParams,
         ReportStore store,
-        EncryptionService encryptionService)
+        EncryptionService encryptionService,
+        ProcessingErrorStore errors)
     {
         _processor          = processor;
         _validationParams   = validationParams;
         _serviceTokenParams = serviceTokenParams;
         _store              = store;
         _encryptionService  = encryptionService;
+        _errors             = errors;
 
         _processor.ProcessMessageAsync += ProcessMessageAsync;
         _processor.ProcessErrorAsync   += ProcessErrorAsync;
@@ -43,6 +46,22 @@ public class Worker
     }
 
     public Task StopAsync() => _processor.StopProcessingAsync();
+
+    // Maintenance mode — the Audit log's pause button. While paused, messages
+    // stay in the queue; resuming delivers them.
+    public bool IsPaused { get; private set; }
+
+    public async Task PauseAsync()
+    {
+        await _processor.StopProcessingAsync();
+        IsPaused = true;
+    }
+
+    public async Task ResumeAsync()
+    {
+        await _processor.StartProcessingAsync();
+        IsPaused = false;
+    }
 
     private async Task ProcessMessageAsync(ProcessMessageEventArgs args)
     {
@@ -150,7 +169,26 @@ public class Worker
             .Select(c => $"{c.Type}={c.Value}")
             .ToList();
 
-        _store.Add(new ReportEntry(msg.QueriedBy, msg.OrderCount, msg.Timestamp, allClaims));
+        // Read again on purpose: this tail must not depend on variables the block above
+        // declares. Feeds the Audit log's delivery details.
+        var auditToken = new JwtSecurityTokenHandler().ReadJwtToken(msg.OboToken!);
+        var auditKeyId = args.Message.ApplicationProperties.TryGetValue("x-key-id", out var auditKey)
+            ? auditKey?.ToString()
+            : null;
+
+        _store.Add(new ReportEntry(
+            msg.QueriedBy,
+            msg.OrderCount,
+            msg.Timestamp,
+            allClaims,
+            args.Message.MessageId,
+            args.Message.Subject,
+            args.Message.EnqueuedTime,
+            DateTimeOffset.UtcNow,
+            auditToken.ValidFrom == DateTime.MinValue ? null : auditToken.ValidFrom,
+            auditToken.ValidTo,
+            args.Message.DeliveryCount,
+            auditKeyId));
 
         await args.CompleteMessageAsync(args.Message);
     }
@@ -226,6 +264,7 @@ public class Worker
     {
         _logger?.LogError(args.Exception,
             "Service Bus processor error — source={Source}", args.ErrorSource);
+        _errors.Add(args.Exception);
         return Task.CompletedTask;
     }
 }

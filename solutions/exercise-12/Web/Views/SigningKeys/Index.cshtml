@@ -1,0 +1,162 @@
+@model Web.Controllers.SigningKeysViewModel
+@{
+	ViewData["Title"] = "Signing keys";
+}
+
+<div class="of-page-head">
+	<div>
+		<h1>Signing keys <span class="of-chip of-chip--neutral">admin</span></h1>
+		<p>Which key signs the tokens this app issues, which keys the Orders API trusts, and whether a token from each one gets through.</p>
+	</div>
+	<div class="of-page-head-actions">
+		<a asp-controller="JwtBrowser" asp-action="Index" class="btn btn-outline-secondary">Open JWT browser</a>
+		<a asp-controller="TokenLedger" asp-action="Index" class="btn btn-outline-secondary">Open token ledger</a>
+	</div>
+</div>
+
+@if (Model.ApiNotice is not null)
+{
+	<div class="of-callout mb-3" role="status">
+		<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20z" /><path d="M12 10v4" /><path d="M12 17h.01" /></svg></span>
+		<div>@Model.ApiNotice</div>
+	</div>
+}
+
+<div class="of-card mb-4">
+	<div class="of-card-head">
+		<div>
+			<h2>Keys</h2>
+			<p>@Model.Rows.Count key@(Model.Rows.Count == 1 ? "" : "s") across the Web app and the Orders API</p>
+		</div>
+	</div>
+
+	@if (Model.Rows.Count == 0)
+	{
+		<div class="of-empty">
+			<span class="of-empty-icon">
+				<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4" /><path d="m11 12 9-9" /><path d="m17 6 3 3" /></svg>
+			</span>
+			<h2>No keys configured</h2>
+			<p>Neither the Web app's <code>Jwt:Keys</code> nor the Orders API lists a key.</p>
+		</div>
+	}
+	else
+	{
+		<div class="of-table-wrap">
+			<table class="of-table">
+				<thead>
+					<tr>
+						<th>Key id</th>
+						<th>Web app signs with</th>
+						<th>Orders API</th>
+						<th>Last test</th>
+						<th class="of-amount">Action</th>
+					</tr>
+				</thead>
+				<tbody>
+					@foreach (var Key in Model.Rows)
+					{
+						var WebClass = Key.Web switch
+						{
+							"Active"  => "of-status of-status--paid",
+							"Standby" => "of-status of-status--pending",
+							_         => ""
+						};
+
+						<tr>
+							<td class="of-cell-strong"><code>@Key.Id</code></td>
+							<td>
+								@if (WebClass.Length > 0)
+								{
+									<span class="@WebClass">@Key.Web</span>
+								}
+								else
+								{
+									<span class="text-muted">&mdash;</span>
+								}
+							</td>
+							<td>
+								@if (Key.Trusted)
+								{
+									<span class="of-status of-status--shipped">Trusted</span>
+								}
+								else if (Key.OrdersApi == "—")
+								{
+									<span class="text-muted">&mdash;</span>
+								}
+								else
+								{
+									<span class="text-muted">@Key.OrdersApi</span>
+								}
+							</td>
+							<td>
+								@if (Key.Verdict is not null)
+								{
+									var Accepted = Key.Verdict.StartsWith("Accepted", StringComparison.Ordinal);
+									<span class="@(Accepted ? "of-status of-status--paid" : "of-status text-danger-emphasis bg-danger-subtle border-danger-subtle")">@Key.Verdict</span>
+								}
+								else
+								{
+									<span class="text-muted">&mdash;</span>
+								}
+							</td>
+							<td class="of-amount">
+								@if (Key.CanTest)
+								{
+									<form asp-action="Test" method="post" class="d-inline">
+										<input type="hidden" name="keyId" value="@Key.Id" />
+										<button type="submit" class="btn btn-sm btn-outline-secondary">Test</button>
+									</form>
+								}
+								else
+								{
+									<span class="text-muted" title="This app does not hold that key, so it cannot sign a probe with it.">&mdash;</span>
+								}
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+
+		<div class="of-card-foot">
+			<strong>Test</strong> signs a 60-second probe token with that key and sends it to the Orders API
+			(<code>GET /api/keys</code>). Probes are not issued tokens, so they never show up in the Token ledger,
+			and that endpoint records nothing, so a probe is never the token a lock-out revokes.
+		</div>
+	}
+</div>
+
+<div class="of-card">
+	<div class="of-card-head">
+		<div>
+			<h2>Rotate a key without signing anyone out</h2>
+			<p>The drill, in product terms.</p>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<ol class="ps-3 mb-0">
+			<li class="mb-2">Add the new key (say <code>key-v2</code>) to <code>Jwt:Keys</code> in <strong>both</strong> <code>appsettings.json</code> files, <code>IsActive: true</code>, and set <code>key-v1</code> to <code>IsActive: false</code>. Keep the old key in both. Restart.</li>
+			<li class="mb-2">Come back here and press <strong>Test</strong> on both rows. Both read <em>Accepted (200)</em>: tokens signed by the old key still pass, so nobody was signed out.</li>
+			<li class="mb-2">Remove <code>key-v1</code> from the <strong>Orders API</strong>'s <code>Jwt:Keys</code> only. Restart.</li>
+			<li class="mb-0">Press <strong>Test</strong> again: <code>key-v1</code> reads <em>Rejected (401)</em>, <code>key-v2</code> still <em>Accepted (200)</em>. The old key is retired.</li>
+		</ol>
+	</div>
+</div>
+
+<div class="of-card mt-4">
+	<div class="of-card-head">
+		<div>
+			<h2>When the key itself has leaked</h2>
+			<p>The capstone's variant: do not keep the old key on standby.</p>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<ol class="ps-3 mb-0">
+			<li class="mb-2">Add <code>key-v2</code> with <code>IsActive: true</code> to <code>Jwt:Keys</code> in <strong>both</strong> <code>appsettings.json</code> files and set <code>key-v1</code> to <code>IsActive: false</code> in the Web app, so it signs with the new key.</li>
+			<li class="mb-2">Remove <code>key-v1</code> from the <strong>Orders API</strong> entirely. An inactive key is still trusted for validation &mdash; that is what makes zero-downtime rotation work, and exactly what you do not want for a compromised key.</li>
+			<li class="mb-2">Restart the AppHost and press <strong>Test</strong>: <code>key-v1</code> reads <em>Rejected (401)</em>, so anything signed with the leaked key is dead, and <code>key-v2</code> reads <em>Accepted (200)</em>.</li>
+			<li class="mb-0">Open the JWT browser: the header of the token the Web app issues now shows <code>"kid": "key-v2"</code>. Open the Orders page to see that the app itself keeps working.</li>
+		</ol>
+	</div>
+</div>

@@ -1,48 +1,84 @@
 @{
-    ViewData["Title"] = "JWT Browser";
+    ViewData["Title"] = "JWT browser";
     string rawToken = ViewBag.RawToken ?? string.Empty;
+    string headerJson = ViewBag.HeaderJson ?? string.Empty;
+    string payloadJson = ViewBag.PayloadJson ?? string.Empty;
     string jwtIoUrl = $"https://jwt.io/#debugger-io?token={rawToken}";
 }
 
-<h1 class="h3 mb-4">JWT Token Browser</h1>
-
-<div class="card shadow-sm mb-4">
-    <div class="card-header d-flex justify-content-between align-items-center">
-        <span>Your JWT — signed for <strong>@User.Identity?.Name</strong></span>
-        <span class="text-muted small">Expires @ViewBag.ExpiresAt UTC</span>
-    </div>
-    <div class="card-body">
-        <textarea class="form-control font-monospace small" rows="5" id="rawToken" readonly>@rawToken</textarea>
-        <div class="mt-2 d-flex gap-2">
-            <button class="btn btn-sm btn-outline-secondary"
-                    onclick="navigator.clipboard.writeText(document.getElementById('rawToken').value)">
-                Copy token
-            </button>
-            <a class="btn btn-sm btn-primary" href="@jwtIoUrl" target="_blank" rel="noopener">
-                View on jwt.io ↗
-            </a>
-        </div>
-    </div>
+<div class="of-page-head">
+	<div>
+		<h1>JWT browser</h1>
+		<p>The access token this application signed for you, and what each of its three sections holds.</p>
+	</div>
+	<div class="of-page-head-actions">
+		<a class="btn btn-primary" href="@jwtIoUrl" target="_blank" rel="noopener">View on jwt.io &#8599;</a>
+	</div>
 </div>
 
-<div class="card shadow-sm">
-    <div class="card-header">Token Structure</div>
-    <div class="card-body">
-        <p>A JWT has three Base64url-encoded sections separated by dots:</p>
-        <dl class="row mb-0">
-            <dt class="col-sm-3">Header</dt>
-            <dd class="col-sm-9">Algorithm &amp; token type (<code>alg</code>, <code>typ</code>)</dd>
+<div class="of-card mb-4">
+	<div class="of-card-head">
+		<div>
+			<h2>Your JWT</h2>
+			<p>Signed for <strong>@User.Identity?.Name</strong> &middot; expires @ViewBag.ExpiresAt UTC</p>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<textarea class="form-control font-monospace small" rows="5" id="rawToken" readonly>@rawToken</textarea>
+		<div class="mt-3 d-flex flex-wrap gap-2">
+			<button class="btn btn-outline-secondary"
+					onclick="navigator.clipboard.writeText(document.getElementById('rawToken').value)">
+				Copy token
+			</button>
+			<a class="btn btn-outline-secondary" href="@jwtIoUrl" target="_blank" rel="noopener">
+				Open in jwt.io &#8599;
+			</a>
+		</div>
+	</div>
+</div>
 
-            <dt class="col-sm-3">Payload</dt>
-            <dd class="col-sm-9">Claims — <code>sub</code>, <code>unique_name</code>, roles, <code>exp</code>…</dd>
+<div class="row g-4 mb-4">
+	<div class="col-lg-5">
+		<div class="of-codeblock h-100">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				Header
+			</div>
+<pre><code id="tokenHeader">@headerJson</code></pre>
+		</div>
+	</div>
+	<div class="col-lg-7">
+		<div class="of-codeblock h-100">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				Payload
+			</div>
+<pre><code id="tokenPayload">@payloadJson</code></pre>
+		</div>
+	</div>
+</div>
 
-            <dt class="col-sm-3">Signature</dt>
-            <dd class="col-sm-9">HMAC-SHA256 over Header + Payload, using the server's signing key</dd>
-        </dl>
-        <hr />
-        <p class="mb-0 text-muted small">
-            Paste the token into <a href="https://jwt.io" target="_blank" rel="noopener">jwt.io</a>
-            and inspect the payload. Compare alice's token (Admin role) with bob's (User role).
-        </p>
-    </div>
+<div class="of-card">
+	<div class="of-card-head">
+		<div>
+			<h2>Token structure</h2>
+			<p>Three Base64url-encoded sections separated by dots.</p>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<dl class="row mb-0">
+			<dt class="col-sm-3">Header</dt>
+			<dd class="col-sm-9">Algorithm &amp; token type (<code>alg</code>, <code>typ</code>)</dd>
+
+			<dt class="col-sm-3">Payload</dt>
+			<dd class="col-sm-9">Claims &mdash; <code>sub</code>, <code>unique_name</code>, roles, <code>exp</code>&hellip;</dd>
+
+			<dt class="col-sm-3">Signature</dt>
+			<dd class="col-sm-9 mb-0">HMAC-SHA256 over Header + Payload, using the server's signing key</dd>
+		</dl>
+	</div>
+	<div class="of-card-foot">
+		Paste the token into <a href="https://jwt.io" target="_blank" rel="noopener">jwt.io</a>
+		and inspect the payload. Compare alice's token (Admin role) with bob's (User role).
+	</div>
 </div>

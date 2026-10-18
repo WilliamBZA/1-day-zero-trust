@@ -7,6 +7,8 @@ using SecurityHelper;
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.AddServiceDefaults();
+
 // Report storage
 builder.Services.AddSingleton<ReportStore>();
 builder.Services.AddSingleton<EncryptionService>();
@@ -29,6 +31,8 @@ builder.Services.AddServiceBusProcessor(builder.Configuration);
 builder.Services.AddSingleton<Worker>();
 
 var app = builder.Build();
+
+app.MapDefaultEndpoints();
 
 app.MapGet("/reports", (ReportStore store) => store.All);
 

@@ -1,0 +1,407 @@
+@inject Microsoft.Extensions.Configuration.IConfiguration Config
+@{
+	ViewData["Title"] = "Exercise 7";
+
+	// Live progress needs the admin-only Verify/Status; everyone else gets the sign-in note.
+	var IsAdmin = User.IsInRole("Admin");
+
+	// Links follow the ports this copy runs on, so the exercise and solution apps can share this text.
+	var WebUrl = $"{Context.Request.Scheme}://{Context.Request.Host}";
+	var OrdersApiUrl = (Config["services:ordersapi:https:0"] ?? $"https://localhost:{(Context.Request.Host.Port ?? 443) + 1}").TrimEnd('/');
+	var ReportsUrl = (Config["services:reportsservice:https:0"] ?? $"https://localhost:{(Context.Request.Host.Port ?? 443) + 2}").TrimEnd('/');
+}
+
+<div class="of-page-head">
+	<div>
+		<h1>Exercise 7 &mdash; Async time-anchored OBO validation</h1>
+		<p>Topic 6 · Token management</p>
+	</div>
+	<div class="of-page-head-actions align-items-center">
+		<a asp-controller="Verify" asp-action="Index" class="btn btn-primary">Check my progress</a>
+		<span class="of-chip">Solution</span>
+		<span class="of-chip of-chip--neutral">3 TODOs</span>
+	</div>
+</div>
+
+<div class="of-callout of-callout--brand mb-4">
+	<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5" /><path d="M12 8h.01" /></svg></span>
+	<div>
+		<p class="mb-2">The OBO token in each audit message is short-lived — one minute in this exercise (<code>OboToken:ExpirationMinutes</code>) — and the Reports Service checks it against the wall clock. If the Reports Service is down, or the queue is backed up, a perfectly legitimate message is rejected as "expired" — an outage that looks like a security event. Simply turning the expiry check off would let old tokens be replayed forever.</p>
+		<p class="mb-0">You will anchor validation to the moment the message was <strong>sent</strong>: the Orders API stamps the time inside the signed token, and the Reports Service compares it with the time the broker recorded when it accepted the message. The question changes from "is this token valid now?" to "was it valid when the work was handed off?"</p>
+	</div>
+</div>
+
+<div class="row g-4 mb-4">
+	<div class="col-lg-7">
+		<div class="of-card h-100">
+			<div class="of-card-head">
+				<div>
+					<h2>Before you start</h2>
+					<p>Open, run, sign in.</p>
+				</div>
+			</div>
+			<div class="of-card-body">
+				<ol class="ps-3 mb-0">
+					<li class="mb-1">Open <code>solutions/exercise-7/Exercise7-Solution.slnx</code> in Visual Studio (or VS Code / Rider).</li>
+					<li class="mb-1">Set <strong>AppHost</strong> as the startup project and run it (F5), or <code>dotnet run --project solutions/exercise-7/AppHost</code>. The Aspire dashboard lists every service; the URLs are also on the right.</li>
+					<li class="mb-1">Demo accounts: <code>alice</code> / <code>Pass123$</code> (Admin) and <code>bob</code> / <code>Pass123$</code> (User).</li>
+					<li class="mb-1">First time only: trust the HTTPS development certificate with <code>dotnet dev-certs https --trust</code>.</li>
+					<li class="mb-1">Paste the Azure Service Bus connection string you were given into <code>ServiceBus:ConnectionString</code> in both <code>OrdersApi/appsettings.json</code> and <code>ReportsService/appsettings.json</code>, replacing <code>&lt;your-connection-string&gt;</code>.</li>
+					<li class="mb-1">Sign in as <code>alice</code>, then open <a asp-controller="AuditLog" asp-action="Index">Audit log</a> under <strong>Workspace</strong>. It lists every orders-viewed event the Orders API publishes and whether the Reports Service verified it &mdash; every check below happens there. Each TODO also shows a live status on this page; <a asp-controller="Verify" asp-action="Index">Verify</a> gives the reasoning.</li>
+				</ol>
+			</div>
+		</div>
+	</div>
+	<div class="col-lg-5">
+		<div class="of-card h-100">
+			<div class="of-card-head">
+				<div>
+					<h2>Services</h2>
+					<p>Where this copy of the exercise is running.</p>
+				</div>
+			</div>
+			<table class="of-deftable">
+				<tbody>
+					<tr><th>Web</th><td><code>@(WebUrl)</code></td></tr>
+					<tr><th>Orders API</th><td><code>@(OrdersApiUrl)</code></td></tr>
+					<tr><th>Reports Service</th><td><code>@(ReportsUrl)</code></td></tr>
+					<tr><th>Projects</th><td><code>Web</code> <code>OrdersApi</code> <code>ReportsService</code></td></tr>
+				</tbody>
+			</table>
+		</div>
+	</div>
+</div>
+
+<div class="of-callout mb-4">
+	<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4" /><path d="m11 12 9-9" /><path d="m17 6 3 3" /></svg></span>
+	<div><strong>You are running the solution.</strong> Every TODO below is already implemented. The grey panel under each one shows the finished code, why it works, and the mistake people usually make.</div>
+</div>
+
+<div class="of-section-head">
+	<h2>TODOs</h2>
+	<div class="d-flex flex-wrap gap-1"><a class="of-chip of-chip--neutral text-decoration-none" href="#todo-1">1</a><a class="of-chip of-chip--neutral text-decoration-none" href="#todo-2">2</a><a class="of-chip of-chip--neutral text-decoration-none" href="#todo-3">3</a></div>
+	<span id="ProgressReconnecting" class="of-chip of-chip--neutral ms-auto" hidden>Reconnecting&hellip;</span>
+	<span id="ProgressNote" class="of-note m-0 ms-auto" hidden="@(IsAdmin ? "hidden" : null)"><a href="@Url.Action("Login", "Account", new { ReturnUrl = Url.Action("Index", "Exercise") })">Sign in as alice</a> to see live progress.</span>
+</div>
+
+<div class="of-card mb-3" id="todo-1">
+	<div class="of-card-head">
+		<span class="of-chip">TODO 1</span>
+		<div>
+			<h3>Add the enqueue_time claim to OBO tokens</h3>
+			<p><code>OrdersApi/Services/OboTokenService.cs</code></p>
+		</div>
+		<div class="ms-auto d-flex align-items-center gap-2" data-progress="1" hidden>
+			<span class="of-status of-status--pending" data-progress-pill>Checking&hellip;</span>
+			<a class="small" asp-controller="Verify" asp-action="Index" asp-fragment="todo-1">Why?</a>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<p class="mb-2"><strong>Goal.</strong> Put the current time inside the signed OBO token, so the receiver can compare it with the broker's own timestamp.</p>
+		<p class="mb-1 mt-3"><strong>Hints</strong></p>
+		<ul class="mb-3">
+			<li>In the <code>claims</code> list in <code>CreateOboToken</code>, add <code>new(&quot;enqueue_time&quot;, DateTime.UtcNow.ToString(&quot;o&quot;))</code> — <code>&quot;o&quot;</code> is the round-trip format, which keeps the UTC marker.</li>
+		</ul>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+			<div><strong>Expected result.</strong> Open <strong>Orders</strong> as alice. In the <a asp-controller="AuditLog" asp-action="Index">Audit log</a> the new row shows a signed send time &mdash; a clock time instead of <em>unsigned</em> &mdash; and its delivery status becomes <em>Verified</em>. The raw entry in <code>@(ReportsUrl)/reports</code> lists the <code>enqueue_time=...</code> claim too.</div>
+		</div>
+	</div>
+	<div class="of-card-foot" id="solution-1">
+		<p class="mb-2"><strong>Solution</strong></p>
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				C#
+			</div>
+<pre><code>new(&quot;enqueue_time&quot;, DateTime.UtcNow.ToString(&quot;o&quot;)),</code></pre>
+		</div>
+		<p class="mb-2"><strong>Why it works.</strong> The claim sits inside the signed payload, so nobody can change it without breaking the signature. It records when the Orders API handed the work off, which the Reports Service can later hold against an independent clock: the broker's.</p>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20z" /><path d="M12 10v4" /><path d="M12 17h.01" /></svg></span>
+			<div><strong>Watch out.</strong> Use <code>DateTime.UtcNow</code> and the <code>&quot;o&quot;</code> format. Local time, or a format without the <code>Z</code>, parses back as a different instant on a machine in another time zone, and every message fails the 30-second comparison.</div>
+		</div>
+	</div>
+</div>
+
+<div class="of-card mb-3" id="todo-2">
+	<div class="of-card-head">
+		<span class="of-chip">TODO 2</span>
+		<div>
+			<h3>Turn off wall-clock lifetime validation</h3>
+			<p><code>ReportsService/Program.cs</code></p>
+		</div>
+		<div class="ms-auto d-flex align-items-center gap-2" data-progress="2" hidden>
+			<span class="of-status of-status--pending" data-progress-pill>Checking&hellip;</span>
+			<a class="small" asp-controller="Verify" asp-action="Index" asp-fragment="todo-2">Why?</a>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<p class="mb-2"><strong>Goal.</strong> Stop the token handler from rejecting OBO tokens whose <code>exp</code> is in the past <strong>now</strong>. TODO 3 replaces that check with one anchored to the broker's enqueue time.</p>
+		<p class="mb-1 mt-3"><strong>Hints</strong></p>
+		<ul class="mb-3">
+			<li>In the <code>TokenValidationParameters</code> initializer, change <code>ValidateLifetime = true</code> to <code>ValidateLifetime = false</code>.</li>
+			<li>Issuer, audience and signature are still validated; only the wall-clock expiry check goes.</li>
+		</ul>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+			<div><strong>Expected result.</strong> No change in the normal flow. But the Reports Service now accepts an expired OBO token without question: a message delivered after its token expired reads <em>Verified &middot; delivered &hellip; after the token expired</em> in the <a asp-controller="AuditLog" asp-action="Index">Audit log</a> instead of <em>Rejected &middot; Token rejected by wall-clock validation</em>. Do not stop here.</div>
+		</div>
+	</div>
+	<div class="of-card-foot" id="solution-2">
+		<p class="mb-2"><strong>Solution</strong></p>
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				C#
+			</div>
+<pre><code>ValidateLifetime         = false,</code></pre>
+		</div>
+		<p class="mb-2"><strong>Why it works.</strong> Wall-clock expiry answers the wrong question for queued work: a message delayed longer than the token's lifetime is not an attack. Switching the automatic check off is safe only because TODO 3 replaces it with a stricter, time-anchored one — every other validation stays on.</p>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20z" /><path d="M12 10v4" /><path d="M12 17h.01" /></svg></span>
+			<div><strong>Watch out.</strong> On its own this change is a vulnerability: any OBO token ever issued would be accepted forever. It and TODO 3 belong in the same change.</div>
+		</div>
+	</div>
+</div>
+
+<div class="of-card mb-3" id="todo-3">
+	<div class="of-card-head">
+		<span class="of-chip">TODO 3</span>
+		<div>
+			<h3>Implement time-anchored validation</h3>
+			<p><code>ReportsService/Worker.cs</code></p>
+		</div>
+		<div class="ms-auto d-flex align-items-center gap-2" data-progress="3" hidden>
+			<span class="of-status of-status--pending" data-progress-pill>Checking&hellip;</span>
+			<a class="small" asp-controller="Verify" asp-action="Index" asp-fragment="todo-3">Why?</a>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<p class="mb-2"><strong>Goal.</strong> In <code>ProcessMessageAsync</code>, after the signature check, verify the token against the time Service Bus accepted the message, and dead-letter anything that fails.</p>
+		<p class="mb-1 mt-3"><strong>Hints</strong></p>
+		<ul class="mb-3">
+			<li>Read the token without validating it again: <code>var parsed = new JwtSecurityTokenHandler().ReadJwtToken(msg.OboToken);</code></li>
+			<li>Parse the claim: <code>DateTime.Parse(principal.FindFirstValue(&quot;enqueue_time&quot;)!, null, DateTimeStyles.RoundtripKind)</code>. The broker's time is <code>args.Message.EnqueuedTime.UtcDateTime</code>. Allow 30 seconds of clock skew.</li>
+			<li>Claim time and broker time more than 30 seconds apart → the token was minted for a different message: dead-letter <code>&quot;EnqueueTimeMismatch&quot;</code>.</li>
+			<li><code>parsed.ValidTo</code> earlier than enqueue time minus the skew → dead-letter <code>&quot;TokenExpiredAtEnqueueTime&quot;</code>.</li>
+			<li><code>parsed.ValidFrom</code> later than enqueue time plus the skew → dead-letter <code>&quot;TokenNotYetValidAtEnqueueTime&quot;</code>.</li>
+			<li>Otherwise log <code>&quot;Time-anchored validation passed — ...&quot;</code> and carry on to the existing code that records the entry.</li>
+		</ul>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+			<div><strong>Expected result.</strong> Messages whose token was valid when they were sent are accepted, however late they are processed. Replayed or out-of-time tokens are dead-lettered with a reason that says why: in the <a asp-controller="AuditLog" asp-action="Index">Audit log</a>, a <strong>Resend</strong> of an event older than 30 seconds reads <em>Rejected &middot; Replay detected</em>, and both <strong>Send test event</strong> entries are rejected with their own reasons.</div>
+		</div>
+	</div>
+	<div class="of-card-foot" id="solution-3">
+		<p class="mb-2"><strong>Solution</strong></p>
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				C#
+			</div>
+<pre><code>var parsed      = new JwtSecurityTokenHandler().ReadJwtToken(msg.OboToken);
+var claimTime   = DateTime.Parse(principal.FindFirstValue(&quot;enqueue_time&quot;)!,
+                      null, System.Globalization.DateTimeStyles.RoundtripKind);
+var enqueueTime = args.Message.EnqueuedTime.UtcDateTime;
+var skew        = TimeSpan.FromSeconds(30);
+
+if (Math.Abs((claimTime - enqueueTime).TotalSeconds) &gt; 30)
+{
+    _logger!.LogWarning(&quot;Replay detected — enqueue_time claim={Claim} serviceBus={SB}&quot;,
+        claimTime, enqueueTime);
+    await args.DeadLetterMessageAsync(args.Message, &quot;EnqueueTimeMismatch&quot;,
+        $&quot;claim={claimTime:o} serviceBus={enqueueTime:o}&quot;);
+    return;
+}
+
+if (parsed.ValidTo &lt; enqueueTime.Subtract(skew))
+{
+    _logger!.LogWarning(&quot;Token was already expired at enqueue time — exp={Exp} enqueued={Enqueued}&quot;,
+        parsed.ValidTo, enqueueTime);
+    await args.DeadLetterMessageAsync(args.Message, &quot;TokenExpiredAtEnqueueTime&quot;,
+        $&quot;exp={parsed.ValidTo:o} enqueued={enqueueTime:o}&quot;);
+    return;
+}
+
+if (parsed.ValidFrom &gt; enqueueTime.Add(skew))
+{
+    _logger!.LogWarning(&quot;Token not yet valid at enqueue time — nbf={Nbf} enqueued={Enqueued}&quot;,
+        parsed.ValidFrom, enqueueTime);
+    await args.DeadLetterMessageAsync(args.Message, &quot;TokenNotYetValidAtEnqueueTime&quot;,
+        $&quot;nbf={parsed.ValidFrom:o} enqueued={enqueueTime:o}&quot;);
+    return;
+}
+
+_logger!.LogInformation(
+    &quot;Time-anchored validation passed — enqueued={Enqueued} token valid {From}–{To} deliveryCount={Count}&quot;,
+    enqueueTime, parsed.ValidFrom, parsed.ValidTo, args.Message.DeliveryCount);</code></pre>
+		</div>
+		<p class="mb-2"><strong>Why it works.</strong> <code>EnqueuedTime</code> is set by Service Bus, not by the sender, so a publisher cannot fake it. The first check ties the token to this message: an old token copied into a new message has an <code>enqueue_time</code> minutes away from the broker's time and is rejected as a replay. The other two check the token's own validity window at that same instant. Together they accept late messages and reject reused tokens.</p>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20z" /><path d="M12 10v4" /><path d="M12 17h.01" /></svg></span>
+			<div><strong>Watch out.</strong> Compare against <code>args.Message.EnqueuedTime</code>, not <code>DateTime.UtcNow</code>. Using the processing time brings back exactly the false rejections this exercise removes, and comparing with the <code>Timestamp</code> field in the message body trusts a value the sender controls.</div>
+		</div>
+	</div>
+</div>
+
+<div class="of-section-head mt-4"><h2>Validate</h2></div>
+
+<div class="of-card mb-3">
+	<div class="of-card-head"><div><h3>Normal flow</h3></div></div>
+	<div class="of-card-body">
+		<ol class="ps-3 mb-3">
+			<li class="mb-1">Sign in as <code>alice</code> and open <strong>Orders</strong>. Each view publishes one event for the Reports Service to verify.</li>
+			<li class="mb-1">Open the <a asp-controller="AuditLog" asp-action="Index">Audit log</a>. A new row &ldquo;Viewed 6 orders&rdquo; appears: <em>Pending</em> for a moment, then <strong>Verified</strong>.</li>
+			<li class="mb-1">Read its <em>Signed send time</em>: a clock time once TODO 1 is done, <em>unsigned</em> before.</li>
+		</ol>
+		<p class="mb-3">Prefer the terminal? The same flow from the command line:</p>
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				PowerShell
+			</div>
+<pre><code>$Body  = @@{ username = 'alice'; password = 'Pass123$' } | ConvertTo-Json
+$Token = (Invoke-RestMethod -Method Post @(WebUrl)/api/auth/token -ContentType 'application/json' -Body $Body).accessToken
+curl.exe -sk -o NUL -w &quot;%{http_code}\n&quot; @(OrdersApiUrl)/orders -H &quot;Authorization: Bearer $Token&quot;   # 200; one message published
+Start-Sleep 3
+curl.exe -sk @(ReportsUrl)/reports                                                           # alice's entry, with enqueue_time</code></pre>
+		</div>
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				Bash
+			</div>
+<pre><code>TOKEN=$(curl -sk -X POST @(WebUrl)/api/auth/token -H &quot;Content-Type: application/json&quot; \
+  -d '{&quot;username&quot;:&quot;alice&quot;,&quot;password&quot;:&quot;Pass123$&quot;}' | sed -E 's/.*&quot;accessToken&quot;:&quot;([^&quot;]+)&quot;.*/\1/')
+curl -sk -o /dev/null -w &quot;%{http_code}\n&quot; @(OrdersApiUrl)/orders -H &quot;Authorization: Bearer $TOKEN&quot;   # 200; one message published
+sleep 3
+curl -sk @(ReportsUrl)/reports                                                                  # alice's entry, with enqueue_time</code></pre>
+		</div>
+		<p class="mb-3">The Reports Service log (Aspire dashboard → <strong>reportsservice</strong> → Console) shows both checks:</p>
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				Log
+			</div>
+<pre><code>Time-anchored validation passed — enqueued=... token valid ...–... deliveryCount=1
+OBO token valid — sub=alice roles=[Admin] act=orders-api</code></pre>
+		</div>
+	</div>
+</div>
+
+<div class="of-card mb-3">
+	<div class="of-card-head"><div><h3>A late message is still accepted</h3></div></div>
+	<div class="of-card-body">
+		<p class="mb-3">This is the case the exercise exists for. The OBO token lives for one minute here, so the wait is short.</p>
+		<ol class="ps-3 mb-3">
+			<li class="mb-1">In the <a asp-controller="AuditLog" asp-action="Index">Audit log</a>, click <strong>Pause pipeline</strong> (maintenance mode). The header reads <em>Paused (maintenance)</em>.</li>
+			<li class="mb-1">Open <strong>Orders</strong> as alice. The new row stays <em>Pending</em> and shows the token's window &mdash; when it became valid and when it expires.</li>
+			<li class="mb-1">Wait until that window has passed.</li>
+			<li class="mb-1">Click <strong>Resume pipeline</strong>. The row becomes <strong>Verified &middot; delivered &hellip; after the token expired</strong>: the token had expired by the time it was processed, but it was valid when the message was sent.</li>
+		</ol>
+		<p class="mb-0">With the starting code (<code>ValidateLifetime = true</code>, no TODO 3) the same row reads <em>Rejected &middot; Token rejected by wall-clock validation (InvalidOboToken)</em>, with the token handler's lifetime error underneath.</p>
+	</div>
+</div>
+
+<div class="of-card mb-3">
+	<div class="of-card-head"><div><h3>A replayed message is rejected</h3></div></div>
+	<div class="of-card-body">
+		<ol class="ps-3 mb-3">
+			<li class="mb-1">Wait until an event in the Audit log is more than 30 seconds old, then click <strong>Resend</strong> on its row. The Orders API publishes the same message again, token included.</li>
+			<li class="mb-1">The new row &ldquo;Resend of &hellip;&rdquo; reads <strong>Rejected &middot; Replay detected (EnqueueTimeMismatch)</strong>; its description shows the claim's time and the broker's time. A redelivery has to be re-authorised, so a captured token cannot be replayed later.</li>
+		</ol>
+		<p class="mb-0">Resending an event younger than 30 seconds is accepted, with the note &ldquo;resent within the 30-second skew window&rdquo;. That is the clock-skew allowance, not a hole.</p>
+	</div>
+</div>
+
+<div class="of-card mb-3">
+	<div class="of-card-head"><div><h3>A token that was never valid is rejected</h3></div></div>
+	<div class="of-card-body">
+		<p class="mb-3">Open <strong>Send test event</strong> in the Audit log and send each of the two entries once:</p>
+		<ul class="mb-3">
+			<li class="mb-1"><strong>Stale token</strong> &mdash; a token that expired ten minutes before it was sent. Expected: <em>Rejected &middot; Token expired before sending (TokenExpiredAtEnqueueTime)</em>.</li>
+			<li class="mb-1"><strong>Clock ahead</strong> &mdash; a token that is not valid until ten minutes after it was sent. Expected: <em>Rejected &middot; Token not yet valid when sent (TokenNotYetValidAtEnqueueTime)</em>.</li>
+		</ul>
+		<p class="mb-0">With the starting code both rows read <em>Rejected &middot; Token rejected by wall-clock validation (InvalidOboToken)</em>. A row that reads <em>Verified</em> (&ldquo;an invalid token was accepted&rdquo;) means TODO 2 is done but TODO 3 is not: nothing checks the token against the enqueue time.</p>
+	</div>
+</div>
+
+<div class="of-callout mb-3">
+	<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+	<div><strong>Finished?</strong> All three TODO chips above read <strong>Done</strong>. <a asp-controller="Verify" asp-action="Index">Verify</a> explains each status.</div>
+</div>
+
+@section Scripts {
+	@if (IsAdmin)
+	{
+	<script>
+		// Live status chips on the TODO cards. A signed-in admin polls Verify/Status;
+		// if the session turns out not to be one (expired cookie), the sign-in note
+		// takes over and polling stops.
+		(() => {
+			const StatusUrl = "@Url.Action("Status", "Verify")";
+			const PollMs    = 4000;
+
+			const Labels  = { done: "Done", notDone: "Not done", unknown: "Cannot tell yet" };
+			const Classes = {
+				done:    "of-status of-status--paid",
+				notDone: "of-status text-danger-emphasis bg-danger-subtle border-danger-subtle",
+				unknown: "of-status of-status--pending"
+			};
+
+			const Note      = document.getElementById("ProgressNote");
+			const Reconnect = document.getElementById("ProgressReconnecting");
+			const Slots     = document.querySelectorAll("[data-progress]");
+
+			function Render(Todo) {
+				const Slot = document.querySelector("[data-progress='" + Todo.number + "']");
+				if (!Slot) {
+					return;
+				}
+
+				const Pill = Slot.querySelector("[data-progress-pill]");
+				Pill.className = Classes[Todo.state] || Classes.unknown;
+				Pill.textContent = Labels[Todo.state] || Labels.unknown;
+				Pill.title = Todo.detail;
+				Slot.hidden = false;
+			}
+
+			async function Poll() {
+				try {
+					const Response = await fetch(StatusUrl, {
+						headers: { "X-Requested-With": "XMLHttpRequest", "Accept": "application/json" },
+						credentials: "same-origin",
+						redirect: "manual"
+					});
+
+					const Json = (Response.headers.get("content-type") || "").includes("json");
+
+					if (Response.type === "opaqueredirect" || Response.status === 401 || Response.status === 403 || (Response.ok && !Json)) {
+						// Not signed in as an admin: no pills, one note, no more polling.
+						Reconnect.hidden = true;
+						Slots.forEach((Slot) => { Slot.hidden = true; });
+						Note.hidden = false;
+						return;
+					}
+
+					if (!Response.ok || !Json) {
+						throw new Error("status " + Response.status);
+					}
+
+					(await Response.json()).todos.forEach(Render);
+					Note.hidden = true;
+					Reconnect.hidden = true;
+				} catch {
+					Reconnect.hidden = false;
+				}
+
+				setTimeout(Poll, PollMs);
+			}
+
+			Poll();
+		})();
+	</script>
+	}
+}
+

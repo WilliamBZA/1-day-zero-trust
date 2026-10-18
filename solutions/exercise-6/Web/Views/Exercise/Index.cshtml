@@ -1,0 +1,438 @@
+@inject Microsoft.Extensions.Configuration.IConfiguration Config
+@{
+	ViewData["Title"] = "Exercise 6";
+
+	// Live progress needs the admin-only Verify/Status; everyone else gets the sign-in note.
+	var IsAdmin = User.IsInRole("Admin");
+
+	// Links follow the ports this copy runs on, so the exercise and solution apps can share this text.
+	var WebUrl = $"{Context.Request.Scheme}://{Context.Request.Host}";
+	var OrdersApiUrl = (Config["services:ordersapi:https:0"] ?? $"https://localhost:{(Context.Request.Host.Port ?? 443) + 1}").TrimEnd('/');
+	var ReportsUrl = (Config["services:reportsservice:https:0"] ?? $"https://localhost:{(Context.Request.Host.Port ?? 443) + 2}").TrimEnd('/');
+}
+
+<div class="of-page-head">
+	<div>
+		<h1>Exercise 6 &mdash; JWT revocation with jti</h1>
+		<p>Topic 6 · Token management</p>
+	</div>
+	<div class="of-page-head-actions align-items-center">
+		<a asp-controller="Verify" asp-action="Index" class="btn btn-primary">Check my progress</a>
+		<span class="of-chip">Solution</span>
+		<span class="of-chip of-chip--neutral">5 TODOs</span>
+	</div>
+</div>
+
+<div class="of-callout of-callout--brand mb-4">
+	<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5" /><path d="M12 8h.01" /></svg></span>
+	<div>
+		<p class="mb-2">A JWT is valid until it expires, whoever holds it. If alice's token is stolen, the thief can call the Orders API for the rest of its lifetime and nothing can stop them. You will give every token a unique ID (<code>jti</code>), keep a list of revoked IDs in the Orders API, and check that list on every request.</p>
+		<p class="mb-0">The <code>POST /api/revoke</code> endpoint (admin only) and the admin <strong>Token ledger</strong> page in the web app are pre-built. TODOs 2 and 3 each have two parts.</p>
+	</div>
+</div>
+
+<div class="row g-4 mb-4">
+	<div class="col-lg-7">
+		<div class="of-card h-100">
+			<div class="of-card-head">
+				<div>
+					<h2>Before you start</h2>
+					<p>Open, run, sign in.</p>
+				</div>
+			</div>
+			<div class="of-card-body">
+				<ol class="ps-3 mb-0">
+					<li class="mb-1">Open <code>solutions/exercise-6/Exercise6-Solution.slnx</code> in Visual Studio (or VS Code / Rider).</li>
+					<li class="mb-1">Set <strong>AppHost</strong> as the startup project and run it (F5), or <code>dotnet run --project solutions/exercise-6/AppHost</code>. The Aspire dashboard lists every service; the URLs are also on the right.</li>
+					<li class="mb-1">Demo accounts: <code>alice</code> / <code>Pass123$</code> (Admin) and <code>bob</code> / <code>Pass123$</code> (User).</li>
+					<li class="mb-1">First time only: trust the HTTPS development certificate with <code>dotnet dev-certs https --trust</code>.</li>
+					<li class="mb-1">Paste the Azure Service Bus connection string you were given into <code>ServiceBus:ConnectionString</code> in both <code>OrdersApi/appsettings.json</code> and <code>ReportsService/appsettings.json</code>, replacing <code>&lt;your-connection-string&gt;</code>.</li>
+					<li class="mb-1">Sign in as <code>alice</code>, open <strong>Orders</strong>, then the <a asp-controller="TokenLedger" asp-action="Index">Token ledger</a>: every check below happens there, and the ledger answers in plain words. Each TODO also shows a live status on this page; <a asp-controller="Verify" asp-action="Index">Verify</a> gives the reasoning.</li>
+				</ol>
+			</div>
+		</div>
+	</div>
+	<div class="col-lg-5">
+		<div class="of-card h-100">
+			<div class="of-card-head">
+				<div>
+					<h2>Services</h2>
+					<p>Where this copy of the exercise is running.</p>
+				</div>
+			</div>
+			<table class="of-deftable">
+				<tbody>
+					<tr><th>Web</th><td><code>@(WebUrl)</code></td></tr>
+					<tr><th>Orders API</th><td><code>@(OrdersApiUrl)</code></td></tr>
+					<tr><th>Reports Service</th><td><code>@(ReportsUrl)</code></td></tr>
+					<tr><th>Projects</th><td><code>Web</code> <code>OrdersApi</code> <code>ReportsService</code></td></tr>
+				</tbody>
+			</table>
+		</div>
+	</div>
+</div>
+
+<div class="of-callout mb-4">
+	<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4" /><path d="m11 12 9-9" /><path d="m17 6 3 3" /></svg></span>
+	<div><strong>You are running the solution.</strong> Every TODO below is already implemented. The grey panel under each one shows the finished code, why it works, and the mistake people usually make.</div>
+</div>
+
+<div class="of-section-head">
+	<h2>TODOs</h2>
+	<div class="d-flex flex-wrap gap-1"><a class="of-chip of-chip--neutral text-decoration-none" href="#todo-1">1</a><a class="of-chip of-chip--neutral text-decoration-none" href="#todo-2a">2a</a><a class="of-chip of-chip--neutral text-decoration-none" href="#todo-2b">2b</a><a class="of-chip of-chip--neutral text-decoration-none" href="#todo-3a">3a</a><a class="of-chip of-chip--neutral text-decoration-none" href="#todo-3b">3b</a></div>
+	<span id="ProgressReconnecting" class="of-chip of-chip--neutral ms-auto" hidden>Reconnecting&hellip;</span>
+	<span id="ProgressNote" class="of-note m-0 ms-auto" hidden="@(IsAdmin ? "hidden" : null)"><a href="@Url.Action("Login", "Account", new { ReturnUrl = Url.Action("Index", "Exercise") })">Sign in as alice</a> to see live progress.</span>
+</div>
+
+<div class="of-card mb-3" id="todo-1">
+	<div class="of-card-head">
+		<span class="of-chip">TODO 1</span>
+		<div>
+			<h3>Add the jti claim to issued tokens</h3>
+			<p><code>Web/Services/JwtTokenService.cs</code></p>
+		</div>
+		<div class="ms-auto d-flex align-items-center gap-2" data-progress="1" hidden>
+			<span class="of-status of-status--pending" data-progress-pill>Checking&hellip;</span>
+			<a class="small" asp-controller="Verify" asp-action="Index" asp-fragment="todo-1">Why?</a>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<p class="mb-2"><strong>Goal.</strong> Give every JWT a unique identifier, so one token can be revoked without affecting the user's other tokens.</p>
+		<p class="mb-1 mt-3"><strong>Hints</strong></p>
+		<ul class="mb-3">
+			<li>Add <code>new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())</code> to the <code>Claims</code> list.</li>
+			<li>Generate a fresh value on every <code>CreateToken</code> call — never cache or reuse it.</li>
+		</ul>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+			<div><strong>Expected result.</strong> Every issued token carries a different <code>jti</code> (check <strong>JWT browser</strong>). On the <a asp-controller="TokenLedger" asp-action="Index">Token ledger</a> a new token's <strong>Revoke</strong> now gets past the &ldquo;no jti&rdquo; check and reads <em>RevokedTokenStore threw NotImplementedException &mdash; TODO 2a</em>, because the store is not implemented yet.</div>
+		</div>
+	</div>
+	<div class="of-card-foot" id="solution-1">
+		<p class="mb-2"><strong>Solution</strong></p>
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				C#
+			</div>
+<pre><code>List&lt;Claim&gt; Claims =
+[
+    new(JwtRegisteredClaimNames.Sub, User.Username),
+    new(JwtRegisteredClaimNames.UniqueName, User.Username),
+    new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
+    new(&quot;scope&quot;, &quot;api.read&quot;)
+];</code></pre>
+		</div>
+		<p class="mb-2"><strong>Why it works.</strong> <code>jti</code> gives each token its own identity, separate from the user's. Revoking by <code>jti</code> kills exactly one token — the stolen one — while alice's other sessions keep working. Revoking by user would have to invalidate everything she holds.</p>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20z" /><path d="M12 10v4" /><path d="M12 17h.01" /></svg></span>
+			<div><strong>Watch out.</strong> A <code>jti</code> that is not unique (a constant, a counter that restarts, a value cached per user) makes revocation hit the wrong tokens, or miss the one that matters. A new GUID per token avoids both.</div>
+		</div>
+	</div>
+</div>
+
+<div class="of-card mb-3" id="todo-2a">
+	<div class="of-card-head">
+		<span class="of-chip">TODO 2a</span>
+		<div>
+			<h3>Implement Revoke</h3>
+			<p><code>OrdersApi/Services/RevokedTokenStore.cs</code></p>
+		</div>
+		<div class="ms-auto d-flex align-items-center gap-2" data-progress="2a" hidden>
+			<span class="of-status of-status--pending" data-progress-pill>Checking&hellip;</span>
+			<a class="small" asp-controller="Verify" asp-action="Index" asp-fragment="todo-2a">Why?</a>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<p class="mb-2"><strong>Goal.</strong> Record a revoked token ID together with the token's own expiry time.</p>
+		<p class="mb-1 mt-3"><strong>Hints</strong></p>
+		<ul class="mb-3">
+			<li><code>_store[jti] = expiry;</code></li>
+			<li>Then prune: loop over <code>_store.Keys</code> and <code>_store.TryRemove(...)</code> every entry whose expiry is already in the past. A revoked token only has to be remembered until it would have expired anyway.</li>
+		</ul>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+			<div><strong>Expected result.</strong> On the <a asp-controller="TokenLedger" asp-action="Index">Token ledger</a> the token's status becomes <strong>Revoked &middot; hh:mm:ss</strong> and the Revoke outcome reads <em>Revoked</em>. The revoked token still works on <code>GET /orders</code>, because nothing checks the store yet &mdash; press <strong>Check</strong> and both endpoints read <em>Accepted (200)</em>.</div>
+		</div>
+	</div>
+	<div class="of-card-foot" id="solution-2a">
+		<p class="mb-2"><strong>Solution</strong></p>
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				C#
+			</div>
+<pre><code>public void Revoke(string jti, DateTime expiry)
+{
+    _store[jti] = expiry;
+    foreach (var key in _store.Keys.Where(k =&gt; _store[k] &lt; DateTime.UtcNow).ToList())
+        _store.TryRemove(key, out _);
+}</code></pre>
+		</div>
+		<p class="mb-2"><strong>Why it works.</strong> The deny-list only has to hold a token until the token would have expired on its own; after that, lifetime validation rejects it anyway. Storing the expiry next to the ID makes that pruning possible, so the list stays as small as the number of live, revoked tokens.</p>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20z" /><path d="M12 10v4" /><path d="M12 17h.01" /></svg></span>
+			<div><strong>Watch out.</strong> This store is in memory in one process. Restart the Orders API, or run two copies of it, and revocations are lost or only half-applied. A real system keeps the list in a shared store such as Redis, with the same expiry-based cleanup.</div>
+		</div>
+	</div>
+</div>
+
+<div class="of-card mb-3" id="todo-2b">
+	<div class="of-card-head">
+		<span class="of-chip">TODO 2b</span>
+		<div>
+			<h3>Implement IsRevoked</h3>
+			<p><code>OrdersApi/Services/RevokedTokenStore.cs</code></p>
+		</div>
+		<div class="ms-auto d-flex align-items-center gap-2" data-progress="2b" hidden>
+			<span class="of-status of-status--pending" data-progress-pill>Checking&hellip;</span>
+			<a class="small" asp-controller="Verify" asp-action="Index" asp-fragment="todo-2b">Why?</a>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<p class="mb-2"><strong>Goal.</strong> Report whether a token ID has been revoked.</p>
+		<p class="mb-1 mt-3"><strong>Hints</strong></p>
+		<ul class="mb-3">
+			<li><code>return _store.ContainsKey(jti);</code> — or as an expression body, <code>=&gt; _store.ContainsKey(jti);</code></li>
+		</ul>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+			<div><strong>Expected result.</strong> No visible change on its own: nothing calls <code>IsRevoked</code> until TODO 3a. Once it is called, <strong>Check</strong> on a revoked token stops reading <em>Failed (500 &middot; NotImplementedException)</em>.</div>
+		</div>
+	</div>
+	<div class="of-card-foot" id="solution-2b">
+		<p class="mb-2"><strong>Solution</strong></p>
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				C#
+			</div>
+<pre><code>public bool IsRevoked(string jti) =&gt; _store.ContainsKey(jti);</code></pre>
+		</div>
+		<p class="mb-2"><strong>Why it works.</strong> A dictionary lookup is O(1) and cheap enough to run on every request — which it has to, because revocation only works if every request checks it.</p>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20z" /><path d="M12 10v4" /><path d="M12 17h.01" /></svg></span>
+			<div><strong>Watch out.</strong> <code>ConcurrentDictionary</code> is what makes this safe while requests read and the revoke endpoint writes at the same time. A plain <code>Dictionary</code> can throw or return wrong answers under concurrent access.</div>
+		</div>
+	</div>
+</div>
+
+<div class="of-card mb-3" id="todo-3a">
+	<div class="of-card-head">
+		<span class="of-chip">TODO 3a</span>
+		<div>
+			<h3>Check revocation in GetAllOrders</h3>
+			<p><code>OrdersApi/Endpoints/OrdersEndpoints.cs</code></p>
+		</div>
+		<div class="ms-auto d-flex align-items-center gap-2" data-progress="3a" hidden>
+			<span class="of-status of-status--pending" data-progress-pill>Checking&hellip;</span>
+			<a class="small" asp-controller="Verify" asp-action="Index" asp-fragment="todo-3a">Why?</a>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<p class="mb-2"><strong>Goal.</strong> Reject a revoked token at the top of <code>GetAllOrders</code>, before any data is returned or any message is published. A valid signature is not enough any more.</p>
+		<p class="mb-1 mt-3"><strong>Hints</strong></p>
+		<ul class="mb-3">
+			<li><code>var jti = user.FindFirstValue(JwtRegisteredClaimNames.Jti);</code></li>
+			<li><code>if (revokedTokenStore.IsRevoked(jti!)) return Results.Unauthorized();</code></li>
+		</ul>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+			<div><strong>Expected result.</strong> <strong>Check</strong> on a revoked token reads <code>/orders</code> <em>Rejected (401)</em> &mdash; but <code>/orders/me</code> still <em>Accepted (200)</em>. The Orders page now explains the 401: &ldquo;revoked at hh:mm:ss&rdquo;.</div>
+		</div>
+	</div>
+	<div class="of-card-foot" id="solution-3a">
+		<p class="mb-2"><strong>Solution</strong></p>
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				C#
+			</div>
+<pre><code>var jti = user.FindFirstValue(JwtRegisteredClaimNames.Jti);
+if (revokedTokenStore.IsRevoked(jti!)) return Results.Unauthorized();</code></pre>
+		</div>
+		<p class="mb-2"><strong>Why it works.</strong> Signature, issuer, audience and lifetime say the token was genuine when it was issued; the revocation check says it is still wanted now. The check runs before any data is read or any message is published, so a revoked token causes no side effects at all.</p>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20z" /><path d="M12 10v4" /><path d="M12 17h.01" /></svg></span>
+			<div><strong>Watch out.</strong> The returned 401 is correct: the credential is no longer valid, so the caller has to authenticate again. A 403 would suggest the token is fine but lacks permission.</div>
+		</div>
+	</div>
+</div>
+
+<div class="of-card mb-3" id="todo-3b">
+	<div class="of-card-head">
+		<span class="of-chip">TODO 3b</span>
+		<div>
+			<h3>Check revocation in GetMyOrders</h3>
+			<p><code>OrdersApi/Endpoints/OrdersEndpoints.cs</code></p>
+		</div>
+		<div class="ms-auto d-flex align-items-center gap-2" data-progress="3b" hidden>
+			<span class="of-status of-status--pending" data-progress-pill>Checking&hellip;</span>
+			<a class="small" asp-controller="Verify" asp-action="Index" asp-fragment="todo-3b">Why?</a>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<p class="mb-2"><strong>Goal.</strong> Apply the same check at the top of <code>GetMyOrders</code>.</p>
+		<p class="mb-1 mt-3"><strong>Hints</strong></p>
+		<ul class="mb-3">
+			<li>The same two lines as TODO 3a. A handler you forget to protect lets a revoked token keep reading data.</li>
+		</ul>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+			<div><strong>Expected result.</strong> <strong>Check</strong> on a revoked token reads <em>Rejected (401)</em> for both <code>/orders</code> and <code>/orders/me</code>. <strong>Get a new token</strong> on the Orders page issues a token with a new <code>jti</code> that works.</div>
+		</div>
+	</div>
+	<div class="of-card-foot" id="solution-3b">
+		<p class="mb-2"><strong>Solution</strong></p>
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				C#
+			</div>
+<pre><code>var jti = user.FindFirstValue(JwtRegisteredClaimNames.Jti);
+if (revokedTokenStore.IsRevoked(jti!)) return Results.Unauthorized();</code></pre>
+		</div>
+		<p class="mb-2"><strong>Why it works.</strong> Revocation is only as strong as the least-protected endpoint. Every handler that accepts the token must apply the same check.</p>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20z" /><path d="M12 10v4" /><path d="M12 17h.01" /></svg></span>
+			<div><strong>Watch out.</strong> Copying the check into each handler is exactly how one gets forgotten. In a larger API, put it in one place instead — a <code>JwtBearerEvents.OnTokenValidated</code> handler or an authorization requirement — so new endpoints are covered automatically.</div>
+		</div>
+	</div>
+</div>
+
+<div class="of-section-head mt-4"><h2>Validate</h2></div>
+
+<div class="of-card mb-3">
+	<div class="of-card-head"><div><h3>Revoke a token on the Token ledger</h3></div></div>
+	<div class="of-card-body">
+		<ol class="ps-3 mb-3">
+			<li class="mb-1">Sign in as <code>alice</code> and open <strong>Orders</strong> &mdash; this issues a token and lists the orders.</li>
+			<li class="mb-1">Open the <a asp-controller="TokenLedger" asp-action="Index">Token ledger</a>. alice's token is <em>Live</em>. Press <strong>Check</strong>: <code>/orders</code> and <code>/orders/me</code> both read <em>Accepted (200)</em>.</li>
+			<li class="mb-1">Press <strong>Revoke</strong>. The <em>Revoke outcome</em> column answers in plain words: <em>Revoked</em> and the status becomes <strong>Revoked &middot; hh:mm:ss</strong> when it worked; <em>The token has no jti &mdash; TODO 1</em> before TODO 1 (the token stays <em>Live</em>); <em>RevokedTokenStore threw NotImplementedException &mdash; TODO 2a</em> before TODO 2a.</li>
+			<li class="mb-1">Press <strong>Check</strong> again. Both endpoints read <strong>Rejected (401)</strong> once TODOs 2b, 3a and 3b are done; while 3b is missing <code>/orders/me</code> still reads <em>Accepted (200)</em>.</li>
+			<li class="mb-1">Reload <strong>Orders</strong>. The web app keeps forwarding the revoked token on purpose, so the page explains the 401 &mdash; <em>revoked at hh:mm:ss</em> &mdash; and offers <strong>Get a new token</strong>. Press it: the orders are listed again and the ledger shows both tokens with their statuses.</li>
+		</ol>
+		<p class="mb-0">Only the revoked <code>jti</code> is blocked, not alice. Each TODO chip above reads <strong>Done</strong> as its step works; <a asp-controller="Verify" asp-action="Index">Verify</a> gives the reasoning.</p>
+	</div>
+</div>
+
+<div class="of-card mb-3">
+	<div class="of-card-head"><div><h3>Prefer the terminal? Revoke a token from the command line</h3></div></div>
+	<div class="of-card-body">
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				PowerShell
+			</div>
+<pre><code>$Body  = @@{ username = 'alice'; password = 'Pass123$' } | ConvertTo-Json
+$Token = (Invoke-RestMethod -Method Post @(WebUrl)/api/auth/token -ContentType 'application/json' -Body $Body).accessToken
+$Auth  = @@{ Authorization = &quot;Bearer $Token&quot; }
+
+curl.exe -sk -o NUL -w &quot;%{http_code}\n&quot; @(OrdersApiUrl)/orders -H &quot;Authorization: Bearer $Token&quot;      # 200
+
+# Revoke it (the endpoint is admin-only, and alice may revoke her own token)
+Invoke-RestMethod -Method Post @(OrdersApiUrl)/api/revoke -Headers $Auth -ContentType 'application/json' `
+  -Body (@@{ token = $Token } | ConvertTo-Json)                                                   # revoked = &lt;jti&gt;
+
+curl.exe -sk -o NUL -w &quot;%{http_code}\n&quot; @(OrdersApiUrl)/orders    -H &quot;Authorization: Bearer $Token&quot;   # 401
+curl.exe -sk -o NUL -w &quot;%{http_code}\n&quot; @(OrdersApiUrl)/orders/me -H &quot;Authorization: Bearer $Token&quot;   # 401</code></pre>
+		</div>
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				Bash
+			</div>
+<pre><code>TOKEN=$(curl -sk -X POST @(WebUrl)/api/auth/token -H &quot;Content-Type: application/json&quot; \
+  -d '{&quot;username&quot;:&quot;alice&quot;,&quot;password&quot;:&quot;Pass123$&quot;}' | sed -E 's/.*&quot;accessToken&quot;:&quot;([^&quot;]+)&quot;.*/\1/')
+
+curl -sk -o /dev/null -w &quot;%{http_code}\n&quot; @(OrdersApiUrl)/orders -H &quot;Authorization: Bearer $TOKEN&quot;      # 200
+
+# Revoke it (the endpoint is admin-only, and alice may revoke her own token)
+curl -sk -X POST @(OrdersApiUrl)/api/revoke -H &quot;Authorization: Bearer $TOKEN&quot; \
+  -H &quot;Content-Type: application/json&quot; -d &quot;{\&quot;token\&quot;:\&quot;$TOKEN\&quot;}&quot;                                # {&quot;revoked&quot;:&quot;&lt;jti&gt;&quot;,...}
+
+curl -sk -o /dev/null -w &quot;%{http_code}\n&quot; @(OrdersApiUrl)/orders    -H &quot;Authorization: Bearer $TOKEN&quot;   # 401
+curl -sk -o /dev/null -w &quot;%{http_code}\n&quot; @(OrdersApiUrl)/orders/me -H &quot;Authorization: Bearer $TOKEN&quot;   # 401</code></pre>
+		</div>
+		<p class="mb-3">Request a new token the same way and call <code>GET /orders</code> again: <strong>200</strong>. Only the revoked <code>jti</code> is blocked, not alice.</p>
+	</div>
+</div>
+
+<div class="of-callout mb-3">
+	<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+	<div><strong>Finished?</strong> All five TODO chips above read <strong>Done</strong>. <a asp-controller="Verify" asp-action="Index">Verify</a> explains each status.</div>
+</div>
+
+
+@section Scripts {
+	@if (IsAdmin)
+	{
+	<script>
+		// Live status chips on the TODO cards. A signed-in admin polls Verify/Status;
+		// if the session turns out not to be one (expired cookie), the sign-in note
+		// takes over and polling stops.
+		(() => {
+			const StatusUrl = "@Url.Action("Status", "Verify")";
+			const PollMs    = 4000;
+
+			const Labels  = { done: "Done", notDone: "Not done", unknown: "Cannot tell yet" };
+			const Classes = {
+				done:    "of-status of-status--paid",
+				notDone: "of-status text-danger-emphasis bg-danger-subtle border-danger-subtle",
+				unknown: "of-status of-status--pending"
+			};
+
+			const Note      = document.getElementById("ProgressNote");
+			const Reconnect = document.getElementById("ProgressReconnecting");
+			const Slots     = document.querySelectorAll("[data-progress]");
+
+			function Render(Todo) {
+				const Slot = document.querySelector("[data-progress='" + Todo.key + "']");
+				if (!Slot) {
+					return;
+				}
+
+				const Pill = Slot.querySelector("[data-progress-pill]");
+				Pill.className = Classes[Todo.state] || Classes.unknown;
+				Pill.textContent = Labels[Todo.state] || Labels.unknown;
+				Pill.title = Todo.detail;
+				Slot.hidden = false;
+			}
+
+			async function Poll() {
+				try {
+					const Response = await fetch(StatusUrl, {
+						headers: { "X-Requested-With": "XMLHttpRequest", "Accept": "application/json" },
+						credentials: "same-origin",
+						redirect: "manual"
+					});
+
+					const Json = (Response.headers.get("content-type") || "").includes("json");
+
+					if (Response.type === "opaqueredirect" || Response.status === 401 || Response.status === 403 || (Response.ok && !Json)) {
+						// Not signed in as an admin: no pills, one note, no more polling.
+						Reconnect.hidden = true;
+						Slots.forEach((Slot) => { Slot.hidden = true; });
+						Note.hidden = false;
+						return;
+					}
+
+					if (!Response.ok || !Json) {
+						throw new Error("status " + Response.status);
+					}
+
+					(await Response.json()).todos.forEach(Render);
+					Note.hidden = true;
+					Reconnect.hidden = true;
+				} catch {
+					Reconnect.hidden = false;
+				}
+
+				setTimeout(Poll, PollMs);
+			}
+
+			Poll();
+		})();
+	</script>
+	}
+}

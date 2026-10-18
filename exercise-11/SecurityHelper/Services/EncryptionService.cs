@@ -17,7 +17,7 @@ public sealed class EncryptionService
 		_keys = entries.ToDictionary(
 			e => e["Id"]!,
 			e => Convert.FromBase64String(e["Value"]!));
-		_activeKeyId = entries.First(e => e["IsActive"] == "true")["Id"]!;
+		_activeKeyId = entries.First(e => string.Equals(e["IsActive"], "true", StringComparison.OrdinalIgnoreCase))["Id"]!;
 	}
 
 	public (string KeyId, string Ciphertext) Encrypt(string plaintext)
@@ -73,6 +73,10 @@ public sealed class EncryptionService
 		//       returned ciphertext in dict["EncryptedPayload"] and return
 		//       (keyId, JsonSerializer.Serialize(dict)).
 		//
+		// HINT 1 — var (keyId, ciphertext) = Encrypt(JsonSerializer.Serialize(sensitive));
+		//           dict["EncryptedPayload"] = JsonSerializer.SerializeToElement(ciphertext);
+		// HINT 2 — See solutions/exercise-11/SecurityHelper for the full implementation.
+		//
 		// YOUR CODE STARTS HERE ↓
 		throw new NotImplementedException();
 		// YOUR CODE ENDS HERE ↑
@@ -89,6 +93,10 @@ public sealed class EncryptionService
 		// GOAL: Call Decrypt(ciphertext, keyId), deserialize the result back to a
 		//       Dictionary<string, JsonElement>, merge each entry into dict, and
 		//       return JsonSerializer.Serialize(dict).
+		//
+		// HINT 1 — var sensitive = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(
+		//               Decrypt(ciphertext, keyId))!; then foreach (var kv in sensitive) dict[kv.Key] = kv.Value;
+		// HINT 2 — See solutions/exercise-11/SecurityHelper for the full implementation.
 		//
 		// YOUR CODE STARTS HERE ↓
 		throw new NotImplementedException();

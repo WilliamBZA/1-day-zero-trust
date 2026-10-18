@@ -100,7 +100,13 @@ public class Worker
             .Select(c => $"{c.Type}={c.Value}")
             .ToList();
 
-        _store.Add(new ReportEntry(msg.QueriedBy, msg.OrderCount, msg.Timestamp, allClaims));
+        _store.Add(new ReportEntry(
+            msg.QueriedBy,
+            msg.OrderCount,
+            msg.Timestamp,
+            allClaims,
+            KeyId:       k.ToString(),
+            ProcessedAt: DateTimeOffset.UtcNow));
 
         await args.CompleteMessageAsync(args.Message);
     }

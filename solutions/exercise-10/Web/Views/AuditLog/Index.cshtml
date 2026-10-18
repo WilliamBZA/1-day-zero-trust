@@ -1,0 +1,317 @@
+@{
+	ViewData["Title"] = "Audit log";
+}
+
+<div class="of-page-head">
+	<div>
+		<h1>Audit log <span class="of-chip of-chip--neutral">admin</span></h1>
+		<p>Every orders-viewed event the Orders API published, as the broker sees it, and what the Reports Service did with it.</p>
+	</div>
+	<div class="of-page-head-actions align-items-center">
+		<span id="PipelineState" class="of-status of-status--pending">Checking&hellip;</span>
+		<button id="PipelineToggle" type="button" class="btn btn-outline-secondary" hidden>Pause pipeline</button>
+		<div class="dropdown">
+			<button id="TestMenu" type="button" class="btn btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">Send test event</button>
+			<ul class="dropdown-menu dropdown-menu-end" aria-labelledby="TestMenu">
+				<li><button type="button" class="dropdown-item" data-test-case="tamperedCiphertext">Tampered ciphertext <span class="text-muted small">&mdash; one byte of the ciphertext changed</span></button></li>
+			</ul>
+		</div>
+	</div>
+</div>
+
+<form id="AuditForgery" class="d-none">@Html.AntiForgeryToken()</form>
+
+<div id="QueueNotice" class="of-callout mb-3" role="status" hidden>
+	<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20z" /><path d="M12 10v4" /><path d="M12 17h.01" /></svg></span>
+	<div><strong>The Reports Service is running but cannot read the dead-letter queue.</strong> Rejections would be invisible here, so events without a verdict read <em>Outcome unavailable</em>. Check <code>ServiceBus:ConnectionString</code> in both <code>appsettings.json</code> files. <span id="QueueNoticeText" class="text-muted"></span></div>
+</div>
+
+<div id="AuditNotice" class="of-callout mb-3" role="status" hidden>
+	<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20z" /><path d="M12 10v4" /><path d="M12 17h.01" /></svg></span>
+	<div id="AuditNoticeText"></div>
+</div>
+
+<div class="of-card">
+	<div class="of-card-head">
+		<div>
+			<h2>Published events</h2>
+			<p><span id="AuditCount">No events yet</span> &middot; newest first &middot; refreshes every few seconds</p>
+		</div>
+		<div class="ms-auto d-flex align-items-center gap-2">
+			<span id="Reconnecting" class="of-chip of-chip--neutral" hidden>Reconnecting&hellip;</span>
+			<a id="SignInAgain" class="btn btn-sm btn-outline-secondary" href="@Url.Action("Login", "Account", new { ReturnUrl = Url.Action("Index", "AuditLog") })" hidden>Sign in again</a>
+		</div>
+	</div>
+
+	<div id="AuditEmpty" class="of-empty">
+		<span class="of-empty-icon">
+			<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z" /><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20v3H6.5A2.5 2.5 0 0 1 4 20.5z" /><path d="M8.5 7.5h7" /><path d="M8.5 11h4.5" /></svg>
+		</span>
+		<h2>No events yet</h2>
+		<p>Open the orders page: every view publishes one event for the Reports Service to verify, and it shows up here.</p>
+		<a asp-controller="Orders" asp-action="Index" class="btn btn-primary">Open orders</a>
+	</div>
+
+	<div id="AuditTable" class="of-table-wrap" hidden>
+		<table class="of-table">
+			<thead>
+				<tr>
+					<th>Time</th>
+					<th>Who</th>
+					<th>Event</th>
+					<th>Broker view</th>
+					<th>Delivery</th>
+					<th class="of-amount">Action</th>
+				</tr>
+			</thead>
+			<tbody id="AuditRows"></tbody>
+		</table>
+	</div>
+
+	<div class="of-card-foot">
+		<strong>Maintenance mode</strong> pauses the Reports Service: new events wait in the queue and are delivered when you resume.
+		<strong>Broker view</strong> is what someone who can read the queue but holds no key sees: ciphertext and a key id, or &mdash; before TODO 1 &mdash; nothing at all.
+		<strong>Resend</strong> publishes the same ciphertext again under a new message id.
+		<strong>Send test event</strong> publishes a valid message with one byte of its ciphertext changed.
+	</div>
+</div>
+
+@section Scripts {
+	<script>
+		(() => {
+			const EventsUrl     = "@Url.Action("Events", "AuditLog")";
+			const ResendUrl     = "@Url.Action("Resend", "AuditLog")";
+			const TestUrl       = "@Url.Action("Test", "AuditLog")";
+			const ProcessingUrl = "@Url.Action("Processing", "AuditLog")";
+			const PollMs        = 4000;
+			const Forgery       = document.querySelector("#AuditForgery input[name='__RequestVerificationToken']").value;
+
+			const PillClass = {
+				pending:     "of-status of-status--pending",
+				verified:    "of-status of-status--paid",
+				late:        "of-status of-status--shipped",
+				rejected:    "of-status text-danger-emphasis bg-danger-subtle border-danger-subtle",
+				unreachable: "of-status of-status--cancelled",
+				unknown:     "of-status of-status--cancelled"
+			};
+
+			const State       = document.getElementById("PipelineState");
+			const Toggle      = document.getElementById("PipelineToggle");
+			const Rows        = document.getElementById("AuditRows");
+			const Table       = document.getElementById("AuditTable");
+			const Empty       = document.getElementById("AuditEmpty");
+			const Count       = document.getElementById("AuditCount");
+			const Reconnect   = document.getElementById("Reconnecting");
+			const SignIn      = document.getElementById("SignInAgain");
+			const Notice      = document.getElementById("AuditNotice");
+			const NoticeText  = document.getElementById("AuditNoticeText");
+
+			let Timer = 0;
+			let Paused = false;
+
+			function Make(Tag, ClassName, Text) {
+				const Node = document.createElement(Tag);
+				if (ClassName) {
+					Node.className = ClassName;
+				}
+				if (Text !== undefined) {
+					Node.textContent = Text;
+				}
+				return Node;
+			}
+
+			function Clock(Iso) {
+				return new Date(Iso).toLocaleTimeString([], { hour12: false });
+			}
+
+			function Show(Message) {
+				NoticeText.textContent = Message;
+				Notice.hidden = false;
+			}
+
+			function RenderPipeline(Pipeline) {
+				Paused = Pipeline.paused;
+
+				const Queue = document.getElementById("QueueNotice");
+				Queue.hidden = !Pipeline.queueError;
+				document.getElementById("QueueNoticeText").textContent = Pipeline.queueError || "";
+
+				if (!Pipeline.reachable) {
+					State.className = PillClass.unreachable;
+					State.textContent = "Reports Service not reachable · " + Pipeline.url;
+					Toggle.hidden = true;
+					return;
+				}
+
+				State.className = Paused ? PillClass.pending : PillClass.verified;
+				State.textContent = Paused ? "Paused (maintenance)" : "Ingesting";
+				Toggle.textContent = Paused ? "Resume pipeline" : "Pause pipeline";
+				Toggle.hidden = false;
+			}
+
+			function RenderRow(Row) {
+				const Tr = Make("tr");
+
+				Tr.append(Make("td", "of-num", Clock(Row.publishedAt)));
+
+				const Who = Make("td");
+				const Owner = Make("span", "of-owner");
+				Owner.append(Make("span", "of-avatar of-avatar-sm of-avatar-" + Row.actorHue, Row.actorInitials), document.createTextNode(Row.actor));
+				Who.append(Owner);
+				Tr.append(Who);
+
+				const What = Make("td");
+				What.append(Make("div", "of-cell-strong", Row.label));
+				const Meta = Make("div", "small text-muted");
+				if (Row.messageId) {
+					Meta.append(Make("code", null, Row.messageId.slice(0, 8)));
+				} else {
+					Meta.append(Make("span", "of-chip of-chip--neutral", "no message id"));
+				}
+				if (Row.resendOf) {
+					Meta.append(document.createTextNode(" · sent " + Row.resendAfterSeconds + "s after the original"));
+				}
+				What.append(Meta);
+				Tr.append(What);
+
+				const Broker = Make("td");
+				if (Row.broker.kind === "empty") {
+					Broker.append(Make("span", "of-chip of-chip--neutral", Row.broker.text));
+				} else {
+					Broker.append(Make("div", "of-cell-strong", Row.broker.text));
+				}
+				if (Row.broker.readable.length > 0) {
+					Broker.append(Make("div", "small", "readable: " + Row.broker.readable.join(", ")));
+				}
+				if (Row.broker.hidden.length > 0) {
+					Broker.append(Make("div", "small text-muted", "hidden: " + Row.broker.hidden.join(", ")));
+				}
+				Tr.append(Broker);
+
+				const Delivery = Make("td");
+				Delivery.append(Make("span", (PillClass[Row.state] || PillClass.pending) + " text-wrap text-start", Row.statusText));
+				if (Row.description) {
+					Delivery.append(Make("div", "small text-muted font-monospace mt-1", Row.description));
+				}
+				if (Row.note) {
+					Delivery.append(Make("div", "small text-muted mt-1", Row.note));
+				}
+				Tr.append(Delivery);
+
+				const Action = Make("td", "of-amount");
+				if (Row.canResend) {
+					const Resend = Make("button", "btn btn-sm btn-outline-secondary", "Resend");
+					Resend.type = "button";
+					Resend.dataset.resend = Row.id;
+					Action.append(Resend);
+				}
+				Tr.append(Action);
+
+				return Tr;
+			}
+
+			function Render(Data) {
+				RenderPipeline(Data.pipeline);
+
+				const Any = Data.rows.length > 0;
+				Empty.hidden = Any;
+				Table.hidden = !Any;
+				Count.textContent = Any
+					? Data.rows.length + " event" + (Data.rows.length === 1 ? "" : "s")
+					: "No events yet";
+				Rows.replaceChildren(...Data.rows.map(RenderRow));
+			}
+
+			async function Post(Url, Fields) {
+				const Response = await fetch(Url, {
+					method: "POST",
+					headers: {
+						"RequestVerificationToken": Forgery,
+						"X-Requested-With": "XMLHttpRequest",
+						"Content-Type": "application/x-www-form-urlencoded",
+						"Accept": "application/json"
+					},
+					body: new URLSearchParams(Fields),
+					credentials: "same-origin"
+				});
+
+				if (!Response.ok) {
+					let Message = "That did not work (" + Response.status + ").";
+					try {
+						Message = (await Response.json()).error || Message;
+					} catch {
+						// keep the generic message
+					}
+					Show(Message);
+					return false;
+				}
+
+				Notice.hidden = true;
+				return true;
+			}
+
+			async function Poll() {
+				clearTimeout(Timer);
+
+				try {
+					const Response = await fetch(EventsUrl, {
+						headers: { "X-Requested-With": "XMLHttpRequest", "Accept": "application/json" },
+						credentials: "same-origin",
+						redirect: "manual"
+					});
+
+					const Json = (Response.headers.get("content-type") || "").includes("json");
+
+					if (Response.type === "opaqueredirect" || Response.status === 401 || Response.status === 403 || (Response.ok && !Json)) {
+						// Not signed in (any more): nothing live to show.
+						Reconnect.hidden = true;
+						SignIn.hidden = false;
+						return;
+					}
+
+					if (!Response.ok || !Json) {
+						throw new Error("status " + Response.status);
+					}
+
+					Render(await Response.json());
+					Reconnect.hidden = true;
+					SignIn.hidden = true;
+				} catch {
+					Reconnect.hidden = false;
+				}
+
+				Timer = setTimeout(Poll, PollMs);
+			}
+
+			Toggle.addEventListener("click", async () => {
+				Toggle.disabled = true;
+				if (await Post(ProcessingUrl, { paused: String(!Paused) })) {
+					await Poll();
+				}
+				Toggle.disabled = false;
+			});
+
+			document.querySelectorAll("[data-test-case]").forEach((Item) => {
+				Item.addEventListener("click", async () => {
+					if (await Post(TestUrl, { case: Item.dataset.testCase })) {
+						await Poll();
+					}
+				});
+			});
+
+			Rows.addEventListener("click", async (Click) => {
+				const Button = Click.target.closest("[data-resend]");
+				if (!Button) {
+					return;
+				}
+
+				Button.disabled = true;
+				if (await Post(ResendUrl, { id: Button.dataset.resend })) {
+					await Poll();
+				}
+			});
+
+			Poll();
+		})();
+	</script>
+}

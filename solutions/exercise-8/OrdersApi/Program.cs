@@ -9,6 +9,8 @@ using AzureServiceBusHelper;
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.AddServiceDefaults();
+
 var keyStore = new KeyStore(builder.Configuration);
 builder.Services.AddSingleton(keyStore);
 
@@ -40,6 +42,8 @@ builder.Services.AddSingleton<OboTokenService>();
 builder.Services.AddSingleton<RevokedTokenStore>();
 
 var app = builder.Build();
+
+app.MapDefaultEndpoints();
 
 app.UseAuthentication();
 app.UseAuthorization();

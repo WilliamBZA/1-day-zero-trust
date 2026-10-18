@@ -1,0 +1,330 @@
+@inject Microsoft.Extensions.Configuration.IConfiguration Config
+@{
+	ViewData["Title"] = "Exercise 9";
+
+	// Live progress needs the admin-only Verify/Status; everyone else gets the sign-in note.
+	var IsAdmin = User.IsInRole("Admin");
+
+	// Links follow the ports this copy runs on, so the exercise and solution apps can share this text.
+	var WebUrl = $"{Context.Request.Scheme}://{Context.Request.Host}";
+	var OrdersApiUrl = (Config["services:ordersapi:https:0"] ?? $"https://localhost:{(Context.Request.Host.Port ?? 443) + 1}").TrimEnd('/');
+	var ReportsUrl = (Config["services:reportsservice:https:0"] ?? $"https://localhost:{(Context.Request.Host.Port ?? 443) + 2}").TrimEnd('/');
+}
+
+<div class="of-page-head">
+	<div>
+		<h1>Exercise 9 &mdash; Message-level service identity</h1>
+		<p>Topic 5 · Establishing identity everywhere</p>
+	</div>
+	<div class="of-page-head-actions align-items-center">
+		<a asp-controller="Verify" asp-action="Index" class="btn btn-primary">Check my progress</a>
+		<span class="of-chip of-chip--neutral">4 TODOs</span>
+	</div>
+</div>
+
+<div class="of-callout of-callout--brand mb-4">
+	<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5" /><path d="M12 8h.01" /></svg></span>
+	<div>
+		<p class="mb-2">The OBO token tells the Reports Service <strong>who the user is</strong>. It says nothing about <strong>who published the message</strong>: any process with write access to the queue can send a well-formed message, and there is no live connection whose certificate you could inspect. The broker is infrastructure you should not have to trust.</p>
+		<p class="mb-0">You will attach a second token to every message — a <strong>service token</strong>, signed with a key only the Orders API and the Reports Service share, and bound to that one message by its ID and enqueue time. <code>ServiceTokenService</code> is pre-built; you wire it into the message and check it on the receiving side before the OBO token is even looked at.</p>
+	</div>
+</div>
+
+<div class="row g-4 mb-4">
+	<div class="col-lg-7">
+		<div class="of-card h-100">
+			<div class="of-card-head">
+				<div>
+					<h2>Before you start</h2>
+					<p>Open, run, sign in.</p>
+				</div>
+			</div>
+			<div class="of-card-body">
+				<ol class="ps-3 mb-0">
+					<li class="mb-1">Open <code>exercise-9/Exercise9.slnx</code> in Visual Studio (or VS Code / Rider).</li>
+					<li class="mb-1">Set <strong>AppHost</strong> as the startup project and run it (F5), or <code>dotnet run --project exercise-9/AppHost</code>. The Aspire dashboard lists every service; the URLs are also on the right.</li>
+					<li class="mb-1">Demo accounts: <code>alice</code> / <code>Pass123$</code> (Admin) and <code>bob</code> / <code>Pass123$</code> (User).</li>
+					<li class="mb-1">First time only: trust the HTTPS development certificate with <code>dotnet dev-certs https --trust</code>.</li>
+					<li class="mb-1">Paste the Azure Service Bus connection string you were given into <code>ServiceBus:ConnectionString</code> in both <code>OrdersApi/appsettings.json</code> and <code>ReportsService/appsettings.json</code>, replacing <code>&lt;your-connection-string&gt;</code>.</li>
+					<li class="mb-1">Sign in as <code>alice</code>, then open <a asp-controller="AuditLog" asp-action="Index">Audit log</a> under <strong>Workspace</strong>. It lists every orders-viewed event the Orders API publishes, who signed it, and whether the Reports Service verified it &mdash; every check below happens there. Each TODO also shows a live status on this page; <a asp-controller="Verify" asp-action="Index">Verify</a> gives the reasoning.</li>
+				</ol>
+				<p class="of-note">From this exercise on, the web app also presents a client certificate to the Orders API. That wiring is pre-built and the API does not check it yet — certificate pinning comes in the capstone.</p>
+			</div>
+		</div>
+	</div>
+	<div class="col-lg-5">
+		<div class="of-card h-100">
+			<div class="of-card-head">
+				<div>
+					<h2>Services</h2>
+					<p>Where this copy of the exercise is running.</p>
+				</div>
+			</div>
+			<table class="of-deftable">
+				<tbody>
+					<tr><th>Web</th><td><code>@(WebUrl)</code></td></tr>
+					<tr><th>Orders API</th><td><code>@(OrdersApiUrl)</code></td></tr>
+					<tr><th>Reports Service</th><td><code>@(ReportsUrl)</code></td></tr>
+					<tr><th>Projects</th><td><code>Web</code> <code>OrdersApi</code> <code>ReportsService</code></td></tr>
+				</tbody>
+			</table>
+		</div>
+	</div>
+</div>
+
+<div class="of-section-head">
+	<h2>TODOs</h2>
+	<div class="d-flex flex-wrap gap-1"><a class="of-chip of-chip--neutral text-decoration-none" href="#todo-1">1</a><a class="of-chip of-chip--neutral text-decoration-none" href="#todo-2">2</a><a class="of-chip of-chip--neutral text-decoration-none" href="#todo-3A">3A</a><a class="of-chip of-chip--neutral text-decoration-none" href="#todo-3B">3B</a></div>
+	<span id="ProgressReconnecting" class="of-chip of-chip--neutral ms-auto" hidden>Reconnecting&hellip;</span>
+	<span id="ProgressNote" class="of-note m-0 ms-auto" hidden="@(IsAdmin ? "hidden" : null)"><a href="@Url.Action("Login", "Account", new { ReturnUrl = Url.Action("Index", "Exercise") })">Sign in as alice</a> to see live progress.</span>
+</div>
+
+<div class="of-card mb-3" id="todo-1">
+	<div class="of-card-head">
+		<span class="of-chip">TODO 1</span>
+		<div>
+			<h3>Add ServiceToken to the message model</h3>
+			<p><code>OrdersApi/Models/ReportsMessage.cs</code></p>
+		</div>
+		<div class="ms-auto d-flex align-items-center gap-2" data-progress="1" hidden>
+			<span class="of-status of-status--pending" data-progress-pill>Checking&hellip;</span>
+			<a class="small" asp-controller="Verify" asp-action="Index" asp-fragment="todo-1">Why?</a>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<p class="mb-2"><strong>Goal.</strong> Give the message a field that carries the signed proof of the sender's identity.</p>
+		<p class="mb-1 mt-3"><strong>Hints</strong></p>
+		<ul class="mb-3">
+			<li>Add <code>string ServiceToken</code> as a positional parameter of the record, after <code>OboToken</code>.</li>
+			<li>The name must be exactly <code>ServiceToken</code>: the Reports Service deserializes the message by property name (case-insensitive), and its copy of the record already has the field.</li>
+		</ul>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+			<div><strong>Expected result.</strong> The Orders API no longer compiles — the <code>ReportsMessage</code> constructor call in <code>OrdersEndpoints.cs</code> is missing the new argument. TODO 2 supplies it. Nothing changes in the <a asp-controller="AuditLog" asp-action="Index">Audit log</a> until then.</div>
+		</div>
+	</div>
+</div>
+
+<div class="of-card mb-3" id="todo-2">
+	<div class="of-card-head">
+		<span class="of-chip">TODO 2</span>
+		<div>
+			<h3>Generate and attach the service token</h3>
+			<p><code>OrdersApi/Endpoints/OrdersEndpoints.cs</code></p>
+		</div>
+		<div class="ms-auto d-flex align-items-center gap-2" data-progress="2" hidden>
+			<span class="of-status of-status--pending" data-progress-pill>Checking&hellip;</span>
+			<a class="small" asp-controller="Verify" asp-action="Index" asp-fragment="todo-2">Why?</a>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<p class="mb-2"><strong>Goal.</strong> In <code>GetAllOrders</code>, create a message ID, mint a service token bound to it, and publish the message with that same ID set on the Service Bus message.</p>
+		<p class="mb-1 mt-3"><strong>Hints</strong></p>
+		<ul class="mb-3">
+			<li><code>var messageId = Guid.NewGuid().ToString();</code></li>
+			<li><code>var serviceToken = serviceTokenService.CreateServiceToken(messageId);</code> — <code>serviceTokenService</code> is already a parameter of the handler. The token puts <code>messageId</code> in its <code>jti</code> claim and the current time in <code>enqueue_time</code>.</li>
+			<li>Pass <code>ServiceToken: serviceToken</code> to the <code>ReportsMessage</code> constructor.</li>
+			<li>Add <code>MessageId = messageId</code> to the <code>ServiceBusMessage</code> initializer, so the broker records the same ID the token carries.</li>
+		</ul>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+			<div><strong>Expected result.</strong> Everything compiles again and <code>GET /orders</code> works as before. Open <strong>Orders</strong> as alice: in the <a asp-controller="AuditLog" asp-action="Index">Audit log</a> the new row's <em>Sender</em> column reads <strong>OrdersApi &middot; signed</strong> with the time it was signed &mdash; <em>unsigned</em> before this TODO. The service token's <code>jti</code> equals the message's <code>MessageId</code> &mdash; but nothing checks it yet.</div>
+		</div>
+	</div>
+</div>
+
+<div class="of-card mb-3" id="todo-3A">
+	<div class="of-card-head">
+		<span class="of-chip">TODO 3A</span>
+		<div>
+			<h3>Keep the service token parameters</h3>
+			<p><code>ReportsService/Worker.cs</code></p>
+		</div>
+		<div class="ms-auto d-flex align-items-center gap-2" data-progress="3A" hidden>
+			<span class="of-status of-status--pending" data-progress-pill>Checking&hellip;</span>
+			<a class="small" asp-controller="Verify" asp-action="Index" asp-fragment="todo-3A">Why?</a>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<p class="mb-2"><strong>Goal.</strong> The <code>Worker</code> constructor already receives a second, keyed <code>TokenValidationParameters serviceTokenParams</code>. Keep it in a field so <code>ProcessMessageAsync</code> can use it.</p>
+		<p class="mb-1 mt-3"><strong>Hints</strong></p>
+		<ul class="mb-3">
+			<li>In the first 3A block, add the field: <code>private readonly TokenValidationParameters _serviceTokenParams;</code></li>
+			<li>In the "3A (continued)" block in the constructor: <code>_serviceTokenParams = serviceTokenParams;</code></li>
+		</ul>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+			<div><strong>Expected result.</strong> Compiles; this TODO has no behaviour of its own. It is proven together with 3B: the forged-sender test event in the <a asp-controller="AuditLog" asp-action="Index">Audit log</a> is rejected only if the kept parameters are used.</div>
+		</div>
+	</div>
+</div>
+
+<div class="of-card mb-3" id="todo-3B">
+	<div class="of-card-head">
+		<span class="of-chip">TODO 3B</span>
+		<div>
+			<h3>Validate the service token on receipt</h3>
+			<p><code>ReportsService/Worker.cs</code></p>
+		</div>
+		<div class="ms-auto d-flex align-items-center gap-2" data-progress="3B" hidden>
+			<span class="of-status of-status--pending" data-progress-pill>Checking&hellip;</span>
+			<a class="small" asp-controller="Verify" asp-action="Index" asp-fragment="todo-3B">Why?</a>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<p class="mb-2"><strong>Goal.</strong> In <code>ProcessMessageAsync</code>, before the OBO token is validated, prove the message came from the Orders API and that the token belongs to this exact message. Dead-letter on any failure.</p>
+		<p class="mb-1 mt-3"><strong>Hints</strong></p>
+		<ul class="mb-3">
+			<li>Signature, issuer and audience: <code>new JwtSecurityTokenHandler().ValidateToken(msg.ServiceToken, _serviceTokenParams, out _)</code> inside <code>try</code> / <code>catch (SecurityTokenException ex)</code>. On failure, dead-letter <code>&quot;InvalidServiceToken&quot;</code>.</li>
+			<li>Message binding: <code>var svcJwt = new JwtSecurityTokenHandler().ReadJwtToken(msg.ServiceToken);</code> — if <code>svcJwt.Id != args.Message.MessageId</code>, dead-letter <code>&quot;MessageIdMismatch&quot;</code>. A token copied onto another message fails here.</li>
+			<li>Time binding: parse the token's <code>enqueue_time</code> claim with <code>DateTimeStyles.RoundtripKind</code> and compare it with <code>args.Message.EnqueuedTime.UtcDateTime</code>. More than 30 seconds apart → dead-letter <code>&quot;ServiceTokenEnqueueTimeMismatch&quot;</code>.</li>
+			<li>When all three pass, log <code>&quot;Service token valid — sender identity confirmed, messageId={Id} bound&quot;</code>.</li>
+		</ul>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+			<div><strong>Expected result.</strong> Messages from the Orders API are processed as before and still read <em>Verified</em> in the <a asp-controller="AuditLog" asp-action="Index">Audit log</a>. A <strong>Resend</strong> reads <em>Rejected &middot; Token belongs to another message (MessageIdMismatch)</em>, and the two <strong>Send test event</strong> entries read <em>Rejected &middot; Sender not verified (InvalidServiceToken)</em> and <em>Rejected &middot; Sender's send time does not match the broker (ServiceTokenEnqueueTimeMismatch)</em>. The OBO token is never examined for any of them.</div>
+		</div>
+	</div>
+</div>
+
+<div class="of-section-head mt-4"><h2>Validate</h2></div>
+
+<div class="of-card mb-3">
+	<div class="of-card-head"><div><h3>Normal flow</h3></div></div>
+	<div class="of-card-body">
+		<ol class="ps-3 mb-3">
+			<li class="mb-1">Sign in as <code>alice</code> and open <strong>Orders</strong>. Each view publishes one message for the Reports Service to verify.</li>
+			<li class="mb-1">Open the <a asp-controller="AuditLog" asp-action="Index">Audit log</a>. A new row &ldquo;Viewed 6 orders&rdquo; appears. Read its <em>Sender</em> column: <em>unsigned</em> until TODO 2 is done, then <strong>OrdersApi &middot; signed</strong> with the time the token was minted.</li>
+			<li class="mb-1">With TODOs 1&ndash;3B in place the row is <em>Pending</em> for a moment and then <strong>Verified</strong>: the Reports Service checked the sender first, then the user.</li>
+		</ol>
+		<p class="mb-3">Prefer the terminal? The same flow from the command line:</p>
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				PowerShell
+			</div>
+<pre><code>$Body  = @@{ username = 'alice'; password = 'Pass123$' } | ConvertTo-Json
+$Token = (Invoke-RestMethod -Method Post @(WebUrl)/api/auth/token -ContentType 'application/json' -Body $Body).accessToken
+curl.exe -sk -o NUL -w &quot;%{http_code}\n&quot; @(OrdersApiUrl)/orders -H &quot;Authorization: Bearer $Token&quot;   # 200; one signed message published
+Start-Sleep 3
+curl.exe -sk @(ReportsUrl)/reports                                                           # alice's entry</code></pre>
+		</div>
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				Bash
+			</div>
+<pre><code>TOKEN=$(curl -sk -X POST @(WebUrl)/api/auth/token -H &quot;Content-Type: application/json&quot; \
+  -d '{&quot;username&quot;:&quot;alice&quot;,&quot;password&quot;:&quot;Pass123$&quot;}' | sed -E 's/.*&quot;accessToken&quot;:&quot;([^&quot;]+)&quot;.*/\1/')
+curl -sk -o /dev/null -w &quot;%{http_code}\n&quot; @(OrdersApiUrl)/orders -H &quot;Authorization: Bearer $TOKEN&quot;   # 200; one signed message published
+sleep 3
+curl -sk @(ReportsUrl)/reports                                                                  # alice's entry</code></pre>
+		</div>
+	</div>
+</div>
+
+<div class="of-card mb-3">
+	<div class="of-card-head"><div><h3>A transplanted token is rejected</h3></div></div>
+	<div class="of-card-body">
+		<ol class="ps-3 mb-3">
+			<li class="mb-1">In the <a asp-controller="AuditLog" asp-action="Index">Audit log</a>, click <strong>Resend</strong> on a row that reads <em>OrdersApi &middot; signed</em>. The Orders API publishes the same message again &mdash; service token included &mdash; under a new message id. That token was minted for another message.</li>
+			<li class="mb-1">The new row &ldquo;Resend of &hellip;&rdquo; reads <strong>Rejected &middot; Token belongs to another message (MessageIdMismatch)</strong>; its description shows the token's <code>jti</code> and the message id it arrived on.</li>
+		</ol>
+		<p class="mb-0">Until TODO 3B is done the same row reads <em>Verified</em> and says &ldquo;a token minted for another message was accepted&rdquo;: nothing compares the token with the message it arrived on. A resend of a message older than 30 seconds is stopped earlier, by the user-token replay check, as <em>Replay detected (EnqueueTimeMismatch)</em>; the row then says the service-token binding should have caught it first.</p>
+	</div>
+</div>
+
+<div class="of-card mb-3">
+	<div class="of-card-head"><div><h3>A forged or stale sender is rejected</h3></div></div>
+	<div class="of-card-body">
+		<p class="mb-3">Open <strong>Send test event</strong> in the Audit log and send each entry once. Both carry a fresh, valid user token, so only the service-token check under test can fail:</p>
+		<ul class="mb-3">
+			<li class="mb-1"><strong>Forged sender</strong> &mdash; signed with a key the Reports Service does not share. Expected: <em>Rejected &middot; Sender not verified (InvalidServiceToken)</em>.</li>
+			<li class="mb-1"><strong>Stale sender token</strong> &mdash; a valid signature and the message's own id, but signed ten minutes ago. Expected: <em>Rejected &middot; Sender's send time does not match the broker (ServiceTokenEnqueueTimeMismatch)</em>.</li>
+		</ul>
+		<p class="mb-0">With the starting code both rows read <em>Verified</em> and say &ldquo;a message with an invalid service token was accepted&rdquo;.</p>
+	</div>
+</div>
+
+<div class="of-callout mb-3">
+	<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+	<div><strong>Finished?</strong> All four TODO chips above read <strong>Done</strong>. <a asp-controller="Verify" asp-action="Index">Verify</a> explains each status.</div>
+</div>
+
+<div class="of-callout mt-4">
+	<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4" /><path d="m11 12 9-9" /><path d="m17 6 3 3" /></svg></span>
+	<div><strong>Stuck?</strong> The finished code is in <code>solutions/exercise-9/</code> &mdash; open <code>Exercise9-Solution.slnx</code>. Its Exercise page shows each answer with an explanation.</div>
+</div>
+
+@section Scripts {
+	@if (IsAdmin)
+	{
+	<script>
+		// Live status chips on the TODO cards. A signed-in admin polls Verify/Status;
+		// if the session turns out not to be one (expired cookie), the sign-in note
+		// takes over and polling stops.
+		(() => {
+			const StatusUrl = "@Url.Action("Status", "Verify")";
+			const PollMs    = 4000;
+
+			const Labels  = { done: "Done", notDone: "Not done", unknown: "Cannot tell yet" };
+			const Classes = {
+				done:    "of-status of-status--paid",
+				notDone: "of-status text-danger-emphasis bg-danger-subtle border-danger-subtle",
+				unknown: "of-status of-status--pending"
+			};
+
+			const Note      = document.getElementById("ProgressNote");
+			const Reconnect = document.getElementById("ProgressReconnecting");
+			const Slots     = document.querySelectorAll("[data-progress]");
+
+			function Render(Todo) {
+				const Slot = document.querySelector("[data-progress='" + Todo.key + "']");
+				if (!Slot) {
+					return;
+				}
+
+				const Pill = Slot.querySelector("[data-progress-pill]");
+				Pill.className = Classes[Todo.state] || Classes.unknown;
+				Pill.textContent = Labels[Todo.state] || Labels.unknown;
+				Pill.title = Todo.detail;
+				Slot.hidden = false;
+			}
+
+			async function Poll() {
+				try {
+					const Response = await fetch(StatusUrl, {
+						headers: { "X-Requested-With": "XMLHttpRequest", "Accept": "application/json" },
+						credentials: "same-origin",
+						redirect: "manual"
+					});
+
+					const Json = (Response.headers.get("content-type") || "").includes("json");
+
+					if (Response.type === "opaqueredirect" || Response.status === 401 || Response.status === 403 || (Response.ok && !Json)) {
+						// Not signed in as an admin: no pills, one note, no more polling.
+						Reconnect.hidden = true;
+						Slots.forEach((Slot) => { Slot.hidden = true; });
+						Note.hidden = false;
+						return;
+					}
+
+					if (!Response.ok || !Json) {
+						throw new Error("status " + Response.status);
+					}
+
+					(await Response.json()).todos.forEach(Render);
+					Note.hidden = true;
+					Reconnect.hidden = true;
+				} catch {
+					Reconnect.hidden = false;
+				}
+
+				setTimeout(Poll, PollMs);
+			}
+
+			Poll();
+		})();
+	</script>
+	}
+}

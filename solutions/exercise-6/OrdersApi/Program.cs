@@ -9,6 +9,8 @@ using AzureServiceBusHelper;
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.AddServiceDefaults();
+
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 	.AddJwtBearer(options =>
 	{
@@ -38,6 +40,8 @@ builder.Services.AddSingleton<OboTokenService>();
 builder.Services.AddSingleton<RevokedTokenStore>();
 
 var app = builder.Build();
+
+app.MapDefaultEndpoints();
 
 app.UseAuthentication();
 app.UseAuthorization();

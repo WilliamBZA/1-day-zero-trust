@@ -1,0 +1,202 @@
+@{
+	ViewData["Title"] = "Exercise 1";
+
+	// Links follow the ports this copy runs on, so the exercise and solution apps can share this text.
+	var WebUrl = $"{Context.Request.Scheme}://{Context.Request.Host}";
+}
+
+<div class="of-page-head">
+	<div>
+		<h1>Exercise 1 &mdash; Cookie + OIDC authentication</h1>
+		<p>Topic 2 · Identity and authentication</p>
+	</div>
+	<div class="of-page-head-actions">
+		<span class="of-chip of-chip--neutral">3 TODOs</span>
+	</div>
+</div>
+
+<div class="of-callout of-callout--brand mb-4">
+	<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5" /><path d="M12 8h.01" /></svg></span>
+	<div>
+		<p class="mb-2">The app compiles and runs, but it has no authentication configured: nobody can sign in, and the protected pages have no way to challenge a visitor. You will add a session cookie for username/password sign-in, then layer OpenID Connect on top so users can also sign in through an external identity provider.</p>
+		<p class="mb-0">Both paths end in the same place — a <code>ClaimsPrincipal</code> inside an encrypted cookie — so everything downstream reads claims and never needs to know how the user signed in.</p>
+	</div>
+</div>
+
+<div class="row g-4 mb-4">
+	<div class="col-lg-7">
+		<div class="of-card h-100">
+			<div class="of-card-head">
+				<div>
+					<h2>Before you start</h2>
+					<p>Open, run, sign in.</p>
+				</div>
+			</div>
+			<div class="of-card-body">
+				<ol class="ps-3 mb-0">
+					<li class="mb-1">Open <code>exercise-1/Exercise1.slnx</code> in Visual Studio (or VS Code / Rider).</li>
+					<li class="mb-1">Set <strong>AppHost</strong> as the startup project and run it (F5), or <code>dotnet run --project exercise-1/AppHost</code>. The Aspire dashboard lists every service; the URLs are also on the right.</li>
+					<li class="mb-1">Demo accounts: <code>alice</code> / <code>Pass123$</code> (Admin) and <code>bob</code> / <code>Pass123$</code> (User).</li>
+					<li class="mb-1">First time only: trust the HTTPS development certificate with <code>dotnet dev-certs https --trust</code>.</li>
+				</ol>
+			</div>
+		</div>
+	</div>
+	<div class="col-lg-5">
+		<div class="of-card h-100">
+			<div class="of-card-head">
+				<div>
+					<h2>Services</h2>
+					<p>Where this copy of the exercise is running.</p>
+				</div>
+			</div>
+			<table class="of-deftable">
+				<tbody>
+					<tr><th>Web</th><td><code>@(WebUrl)</code></td></tr>
+					<tr><th>Projects</th><td><code>Web</code></td></tr>
+				</tbody>
+			</table>
+		</div>
+	</div>
+</div>
+
+<div class="of-section-head">
+	<h2>TODOs</h2>
+	<div class="d-flex flex-wrap gap-1"><a class="of-chip of-chip--neutral text-decoration-none" href="#todo-1">1</a><a class="of-chip of-chip--neutral text-decoration-none" href="#todo-2">2</a><a class="of-chip of-chip--neutral text-decoration-none" href="#todo-3">3</a></div>
+</div>
+
+<div class="of-card mb-3" id="todo-1">
+	<div class="of-card-head">
+		<span class="of-chip">TODO 1</span>
+		<div>
+			<h3>Register cookie authentication</h3>
+			<p><code>Web/Program.cs</code></p>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<p class="mb-2"><strong>Goal.</strong> Make cookie authentication the default scheme and tell it where to send users who need to sign in, sign out, or are denied access. Put the code after the service registrations and before <code>builder.Build()</code>.</p>
+		<p class="mb-1 mt-3"><strong>Hints</strong></p>
+		<ul class="mb-3">
+			<li>Call <code>builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)</code> — the scheme name (<code>&quot;Cookies&quot;</code>) is how the middleware finds its handler.</li>
+			<li>Chain <code>.AddCookie(options =&gt; { ... })</code> and set <code>LoginPath</code> (<code>/Account/Login</code>), <code>LogoutPath</code> (<code>/Account/Logout</code>) and <code>AccessDeniedPath</code> (<code>/Account/AccessDenied</code>).</li>
+			<li>Keep the builder that <code>.AddCookie()</code> returns and leave the statement open — TODO 3 chains onto it. (Until then, end it with a <code>;</code>.)</li>
+			<li><code>UseAuthentication()</code> and <code>UseAuthorization()</code> are already in the pipeline further down; they just had no scheme to run.</li>
+		</ul>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+			<div><strong>Expected result.</strong> Opening <code>@(WebUrl)/Account/Profile</code> now redirects to <code>/Account/Login</code>, and the form renders. Submitting it just shows the form again — the sign-in itself is TODO 2.</div>
+		</div>
+	</div>
+</div>
+
+<div class="of-card mb-3" id="todo-2">
+	<div class="of-card-head">
+		<span class="of-chip">TODO 2</span>
+		<div>
+			<h3>Build the ClaimsPrincipal and sign in</h3>
+			<p><code>Web/Controllers/AccountController.cs</code></p>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<p class="mb-2"><strong>Goal.</strong> In the <code>Login</code> POST action, after the <code>if (User is null)</code> check, turn the validated user into a <code>ClaimsPrincipal</code> and write the encrypted session cookie that identifies every later request.</p>
+		<p class="mb-1 mt-3"><strong>Hints</strong></p>
+		<ul class="mb-3">
+			<li>Build a <code>List&lt;Claim&gt;</code> with <code>ClaimTypes.NameIdentifier</code>, <code>ClaimTypes.Name</code> and a custom <code>&quot;auth_method&quot;</code> claim with the value <code>&quot;username_password&quot;</code>.</li>
+			<li>Add one <code>ClaimTypes.Role</code> claim per entry in <code>User.Roles</code>: <code>claims.AddRange(User.Roles.Select(r =&gt; new Claim(ClaimTypes.Role, r)))</code>.</li>
+			<li>Wrap the list in <code>new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme)</code>. The second argument is what makes <code>IsAuthenticated</code> return <code>true</code> — leave it out and you get an anonymous identity.</li>
+			<li>Wrap the identity in a <code>ClaimsPrincipal</code> and call <code>await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, principal)</code>.</li>
+			<li>The redirect after <code>SignInAsync</code> is already written.</li>
+		</ul>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+			<div><strong>Expected result.</strong> Signing in as <code>alice</code> / <code>Pass123$</code> (or bob) sets the session cookie and lands on the profile page. <code>/Account/Profile</code> without a session still redirects to the sign-in page. The <strong>Continue with single sign-on</strong> button fails with "No authentication handler is registered for the scheme 'OpenIdConnect'" — TODO 3 fixes that.</div>
+		</div>
+	</div>
+</div>
+
+<div class="of-card mb-3" id="todo-3">
+	<div class="of-card-head">
+		<span class="of-chip">TODO 3</span>
+		<div>
+			<h3>Chain OpenID Connect</h3>
+			<p><code>Web/Program.cs</code></p>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<p class="mb-2"><strong>Goal.</strong> Register OpenID Connect as a second scheme on the builder from TODO 1, pointing at the Duende demo identity provider, so <strong>Continue with single sign-on</strong> works.</p>
+		<p class="mb-1 mt-3"><strong>Hints</strong></p>
+		<ul class="mb-3">
+			<li>Chain <code>.AddOpenIdConnect(options =&gt; { ... })</code> directly onto <code>.AddCookie(...)</code> from TODO 1.</li>
+			<li>Read <code>Authority</code>, <code>ClientId</code> and <code>CallbackPath</code> from configuration: <code>builder.Configuration[&quot;OpenId:Authority&quot;]</code> and so on (they are in <code>appsettings.json</code>).</li>
+			<li>Set <code>ResponseType = &quot;code&quot;</code> (authorization code flow, never implicit) and <code>UsePkce = true</code>.</li>
+			<li>Set <code>SaveTokens = true</code> so the access token is kept after sign-in, and <code>GetClaimsFromUserInfoEndpoint = true</code> because the demo provider returns most claims from its userinfo endpoint.</li>
+			<li>Call <code>options.Scope.Clear()</code>, then add <code>&quot;openid&quot;</code>, <code>&quot;profile&quot;</code> and <code>&quot;email&quot;</code> one at a time.</li>
+		</ul>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+			<div><strong>Expected result.</strong> Both sign-in paths work. <strong>Continue with single sign-on</strong> redirects to <code>demo.duendesoftware.com</code>; after you sign in there you come back to the app with a session cookie.</div>
+		</div>
+	</div>
+</div>
+
+<div class="of-section-head mt-4"><h2>Validate</h2></div>
+
+<div class="of-card mb-3">
+	<div class="of-card-head"><div><h3>Username and password (after TODO 2)</h3></div></div>
+	<div class="of-card-body">
+		<ol class="ps-3 mb-3">
+			<li class="mb-1">Open <code>@(WebUrl)/Account/Profile</code> — you are redirected to the sign-in page.</li>
+			<li class="mb-1">Sign in as <code>alice</code> / <code>Pass123$</code> — you land on the profile page.</li>
+			<li class="mb-1">Open DevTools → Application → Cookies → <code>localhost</code>: <code>.AspNetCore.Cookies</code> is present, marked <code>HttpOnly</code> and <code>Secure</code>, and its value is an opaque encrypted string.</li>
+			<li class="mb-1">Sign out — the cookie is gone.</li>
+			<li class="mb-1">Sign in as <code>bob</code> / <code>Pass123$</code> — the same flow works.</li>
+		</ol>
+	</div>
+</div>
+
+<div class="of-card mb-3">
+	<div class="of-card-head"><div><h3>The cookie flow with curl</h3></div></div>
+	<div class="of-card-body">
+		<p class="mb-3">The same flow without a browser. The last two calls show that the session cookie is the only thing that makes the request authenticated.</p>
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				Bash
+			</div>
+<pre><code># 1. A protected page without a session: 302 to the sign-in page
+curl -sk -o /dev/null -w &quot;Status: %{http_code}\nRedirect: %{redirect_url}\n&quot; @(WebUrl)/Account/Profile
+
+# 2. Fetch the sign-in page, keep its cookies, and pull out the anti-forgery token
+TOKEN=$(curl -sk @(WebUrl)/Account/Login -c cookies.txt \
+  | sed -n 's/.*name=&quot;__RequestVerificationToken&quot; type=&quot;hidden&quot; value=&quot;\([^&quot;]*\)&quot;.*/\1/p')
+
+# 3. Post the credentials: 302 to /Account/Profile means sign-in worked
+curl -sk -o /dev/null -w &quot;Status: %{http_code}\n&quot; @(WebUrl)/Account/Login -b cookies.txt -c cookies.txt \
+  --data-urlencode &quot;Username=alice&quot; --data-urlencode &quot;Password=Pass123$&quot; \
+  --data-urlencode &quot;__RequestVerificationToken=$TOKEN&quot;
+
+# 4. With the session cookie: 200 and alice's claims
+curl -sk @(WebUrl)/api/auth/me-cookie -b cookies.txt
+
+# 5. Without it: 302 to the sign-in page
+curl -sk -o /dev/null -w &quot;Status: %{http_code}\n&quot; @(WebUrl)/api/auth/me-cookie</code></pre>
+		</div>
+		<p class="mb-3">Step 4 lists <code>nameidentifier</code> (the stable ID), <code>name</code> (for display), <code>role</code> (what authorization will read) and <code>auth_method</code> (how the user signed in). You built every one of those claims yourself in TODO 2.</p>
+	</div>
+</div>
+
+<div class="of-card mb-3">
+	<div class="of-card-head"><div><h3>Single sign-on (after TODO 3)</h3></div></div>
+	<div class="of-card-body">
+		<ol class="ps-3 mb-3">
+			<li class="mb-1">Sign out, then click <strong>Continue with single sign-on</strong> — you are redirected to <code>demo.duendesoftware.com</code>.</li>
+			<li class="mb-1">Sign in with one of the test accounts the demo server lists on its sign-in page (for example <code>bob</code> / <code>bob</code>) — you come back to the app signed in.</li>
+			<li class="mb-1">Open <strong>Profile</strong> — the claims now come from the identity provider.</li>
+		</ol>
+	</div>
+</div>
+
+<div class="of-callout mt-4">
+	<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4" /><path d="m11 12 9-9" /><path d="m17 6 3 3" /></svg></span>
+	<div><strong>Stuck?</strong> The finished code is in <code>solutions/exercise-1/</code> &mdash; open <code>Exercise1-Solution.slnx</code>. Its Exercise page shows each answer with an explanation.</div>
+</div>

@@ -14,7 +14,7 @@ public static class OrdersEndpoints
         //
         // HINT 1 — Change [Authorize] to [Authorize(Policy = "AdminOnly")] on
         //           /orders and [Authorize(Policy = "ApiRead")] on /orders/me.
-        // HINT 3 — See solutions/exercise-4/ for the full implementation.
+        // HINT 2 — See solutions/exercise-4/ for the full implementation.
         //
         // YOUR CODE STARTS HERE ↓
         app.MapGet("/orders",    [Authorize] () => OrderStore.All);                                    // TODO 2: apply "AdminOnly"

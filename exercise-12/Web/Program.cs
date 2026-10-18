@@ -7,11 +7,14 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.Http.Resilience;
 using Microsoft.IdentityModel.Tokens;
 using Web.Models.Configuration;
 using Web.Services;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.AddServiceDefaults();
 
 EnsureClientCertificate(
     builder.Configuration["Mtls:CertPath"] ?? "certs/web-client.pfx",
@@ -22,6 +25,9 @@ builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection(JwtOptio
 builder.Services.AddSingleton<DemoUserStore>();
 builder.Services.AddSingleton<IssuedTokenStore>();
 builder.Services.AddSingleton<JwtTokenService>();
+builder.Services.AddSingleton<KeyProbeService>();
+builder.Services.AddSingleton<IncidentLog>();
+builder.Services.AddSingleton<CertificateProbeService>();
 builder.Services.AddSingleton<PasskeyCredentialStore>();
 
 builder.Services.AddDistributedMemoryCache();
@@ -29,15 +35,18 @@ builder.Services.AddSession(o => o.IdleTimeout = TimeSpan.FromMinutes(5));
 
 builder.Services.AddSingleton(new Fido2(new Fido2Configuration
 {
-    ServerDomain = "localhost",
-    ServerName   = "Zero Trust Auth Demo",
+    RPID         = "localhost",
+    RPName       = "Zero Trust Auth Demo",
     Origins      = new HashSet<string> { "https://localhost:8301" }
 }));
 
 // HttpClient for OrdersApi — presents the mTLS client certificate on every call.
+// Revoke and lock-out change state on the Orders API: a failed attempt is reported once, never
+// retried behind the user's back (the default handler would retry a 5xx three times).
+#pragma warning disable EXTEXP0001 // RemoveAllResilienceHandlers is marked experimental
 builder.Services.AddHttpClient<OrdersApiClient>(client =>
 {
-    client.BaseAddress = new Uri("https://localhost:8302/");
+    client.BaseAddress = new Uri("https+http://ordersapi");
 })
 .ConfigurePrimaryHttpMessageHandler(sp =>
 {
@@ -47,7 +56,21 @@ builder.Services.AddHttpClient<OrdersApiClient>(client =>
     var handler = new HttpClientHandler();
     handler.ClientCertificates.Add(cert);
     return handler;
-});
+})
+.RemoveAllResilienceHandlers()
+.AddStandardResilienceHandler(options => options.Retry.DisableForUnsafeHttpMethods());
+#pragma warning restore EXTEXP0001
+
+// HttpClient for the Reports Service — the Incident response page reads its entries.
+// The service defaults give every client one shared circuit breaker; a stopped Reports
+// Service must not trip it for the Orders API, so this client opts out of it.
+#pragma warning disable EXTEXP0001 // RemoveAllResilienceHandlers is marked experimental
+builder.Services.AddHttpClient<ReportsApiClient>(client =>
+{
+    client.BaseAddress = new Uri("https+http://reportsservice");
+})
+.RemoveAllResilienceHandlers();
+#pragma warning restore EXTEXP0001
 
 var jwtOptions  = builder.Configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>() ?? new JwtOptions();
 var signingKeys = jwtOptions.Keys
@@ -126,6 +149,8 @@ builder.Services.AddAuthorization(options =>
 });
 
 var app = builder.Build();
+
+app.MapDefaultEndpoints();
 
 if (!app.Environment.IsDevelopment())
 {

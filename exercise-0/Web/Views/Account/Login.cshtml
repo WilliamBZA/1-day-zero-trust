@@ -1,0 +1,44 @@
+@model Web.Models.Auth.LoginViewModel
+
+@{
+	ViewData["Title"] = "Sign in";
+	Layout = "_AuthLayout";
+}
+
+<h2>Sign in to OrderFlow</h2>
+<p class="of-auth-sub">Use your workspace account to continue.</p>
+
+<form asp-action="Login" method="post">
+	@Html.AntiForgeryToken()
+	<input asp-for="ReturnUrl" type="hidden" />
+
+	<div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div>
+
+	<div class="mb-3">
+		<label asp-for="Username" class="form-label"></label>
+		<input asp-for="Username" class="form-control" autocomplete="username" placeholder="alice" />
+		<span asp-validation-for="Username" class="text-danger"></span>
+	</div>
+
+	<div class="mb-4">
+		<label asp-for="Password" class="form-label"></label>
+		<input asp-for="Password" class="form-control" autocomplete="current-password" placeholder="&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;" />
+		<span asp-validation-for="Password" class="text-danger"></span>
+	</div>
+
+	<button type="submit" class="btn btn-primary w-100">Sign in</button>
+</form>
+
+<div class="of-callout of-callout--brand mt-4">
+	<span class="of-callout-icon">
+		<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5" /><path d="M12 7.5h.01" /></svg>
+	</span>
+	<span>
+		<strong>Demo accounts.</strong>
+		Sign in as <code>alice</code> (Admin) or <code>bob</code> (no roles) &mdash; both use the password <code>Pass123$</code>.
+	</span>
+</div>
+
+@section Scripts {
+	<partial name="_ValidationScriptsPartial" />
+}

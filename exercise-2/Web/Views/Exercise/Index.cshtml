@@ -1,0 +1,164 @@
+@{
+	ViewData["Title"] = "Exercise 2";
+
+	// Links follow the ports this copy runs on, so the exercise and solution apps can share this text.
+	var WebUrl = $"{Context.Request.Scheme}://{Context.Request.Host}";
+}
+
+<div class="of-page-head">
+	<div>
+		<h1>Exercise 2 &mdash; Passkey authentication</h1>
+		<p>Topic 2 · Identity and authentication</p>
+	</div>
+	<div class="of-page-head-actions">
+		<span class="of-chip of-chip--neutral">3 TODOs</span>
+	</div>
+</div>
+
+<div class="of-callout of-callout--brand mb-4">
+	<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5" /><path d="M12 8h.01" /></svg></span>
+	<div>
+		<p class="mb-2">Passwords can be phished, reused and guessed. A passkey is a key pair: the private key never leaves the user's device, and the server stores only the public key. You will finish the two WebAuthn ceremonies in <code>PasskeyController</code> — registering a passkey, and signing in with one.</p>
+		<p class="mb-0">The plumbing is pre-built: challenge generation (<code>RegisterBegin</code>, <code>LoginBegin</code>), the credential store, the <strong>Sign in with a passkey</strong> button on the sign-in page, and the prompt that sends a user without a passkey to <strong>Set up a passkey</strong> after their first sign-in (password or single sign-on). A passkey sign-in ends in the same session cookie as a password sign-in.</p>
+	</div>
+</div>
+
+<div class="row g-4 mb-4">
+	<div class="col-lg-7">
+		<div class="of-card h-100">
+			<div class="of-card-head">
+				<div>
+					<h2>Before you start</h2>
+					<p>Open, run, sign in.</p>
+				</div>
+			</div>
+			<div class="of-card-body">
+				<ol class="ps-3 mb-0">
+					<li class="mb-1">Open <code>exercise-2/Exercise2.slnx</code> in Visual Studio (or VS Code / Rider).</li>
+					<li class="mb-1">Set <strong>AppHost</strong> as the startup project and run it (F5), or <code>dotnet run --project exercise-2/AppHost</code>. The Aspire dashboard lists every service; the URLs are also on the right.</li>
+					<li class="mb-1">Demo accounts: <code>alice</code> / <code>Pass123$</code> (Admin) and <code>bob</code> / <code>Pass123$</code> (User).</li>
+					<li class="mb-1">First time only: trust the HTTPS development certificate with <code>dotnet dev-certs https --trust</code>.</li>
+					<li class="mb-1">You need a passkey-capable authenticator: Windows Hello, Touch ID, a phone, or a hardware security key.</li>
+				</ol>
+				<p class="of-note">Before you change anything, open the sign-in page: the <strong>Sign in with a passkey</strong> button is already there, but it fails with <code>NotImplementedException</code> until the TODOs are done.</p>
+			</div>
+		</div>
+	</div>
+	<div class="col-lg-5">
+		<div class="of-card h-100">
+			<div class="of-card-head">
+				<div>
+					<h2>Services</h2>
+					<p>Where this copy of the exercise is running.</p>
+				</div>
+			</div>
+			<table class="of-deftable">
+				<tbody>
+					<tr><th>Web</th><td><code>@(WebUrl)</code></td></tr>
+					<tr><th>Projects</th><td><code>Web</code></td></tr>
+				</tbody>
+			</table>
+		</div>
+	</div>
+</div>
+
+<div class="of-section-head">
+	<h2>TODOs</h2>
+	<div class="d-flex flex-wrap gap-1"><a class="of-chip of-chip--neutral text-decoration-none" href="#todo-1">1</a><a class="of-chip of-chip--neutral text-decoration-none" href="#todo-2">2</a><a class="of-chip of-chip--neutral text-decoration-none" href="#todo-3">3</a></div>
+</div>
+
+<div class="of-card mb-3" id="todo-1">
+	<div class="of-card-head">
+		<span class="of-chip">TODO 1</span>
+		<div>
+			<h3>Validate the attestation and store the credential</h3>
+			<p><code>Web/Controllers/PasskeyController.cs</code></p>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<p class="mb-2"><strong>Goal.</strong> In <code>RegisterComplete</code>, after <code>CredentialCreateOptions.FromJson</code>, verify the authenticator's attestation and store the new credential bound to the signed-in user. <code>Username</code> and <code>Roles</code> are already read from the session — never from the request.</p>
+		<p class="mb-1 mt-3"><strong>Hints</strong></p>
+		<ul class="mb-3">
+			<li>Call <code>await Fido2.MakeNewCredentialAsync(new MakeNewCredentialParams { ... }, HttpContext.RequestAborted)</code>.</li>
+			<li>Set <code>AttestationResponse</code> to the parameter passed in and <code>OriginalOptions</code> to <code>Options</code> (the options stored in the session).</li>
+			<li>Set <code>IsCredentialIdUniqueToUserCallback = (Args, _) =&gt; Task.FromResult(!CredentialStore.CredentialExists(Args.CredentialId))</code>.</li>
+			<li>Call <code>CredentialStore.Store(Username, Roles, Result.Id, Result.PublicKey, Result.SignCount)</code>.</li>
+			<li>Return <code>Ok(&quot;Passkey registered successfully.&quot;)</code>.</li>
+		</ul>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+			<div><strong>Expected result.</strong> Sign in as <code>alice</code> / <code>Pass123$</code> — you land on <strong>Set up a passkey</strong> — click <strong>Create a passkey</strong> — the authenticator prompt completes and you continue to the profile page. Signing out and in again with the password no longer shows the enrolment page (credentials live in memory, so they are gone after an app restart). The <strong>Passkeys</strong> entry in the sidebar lets you add another authenticator; registering the same one twice is refused.</div>
+		</div>
+	</div>
+</div>
+
+<div class="of-card mb-3" id="todo-2">
+	<div class="of-card-head">
+		<span class="of-chip">TODO 2</span>
+		<div>
+			<h3>Validate the assertion and update the counter</h3>
+			<p><code>Web/Controllers/PasskeyController.cs</code></p>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<p class="mb-2"><strong>Goal.</strong> In <code>LoginComplete</code>, after the credential lookup, verify the authenticator's signature against the stored public key and update the signature counter. A counter that does not move forward is a sign that the credential was cloned.</p>
+		<p class="mb-1 mt-3"><strong>Hints</strong></p>
+		<ul class="mb-3">
+			<li>Call <code>await Fido2.MakeAssertionAsync(new MakeAssertionParams { ... }, HttpContext.RequestAborted)</code>.</li>
+			<li>Set <code>AssertionResponse</code> (the parameter), <code>OriginalOptions</code> (<code>Options</code>), <code>StoredPublicKey</code> (<code>Credential.PublicKey</code>) and <code>StoredSignatureCounter</code> (<code>Credential.SignCount</code>).</li>
+			<li>Set <code>IsUserHandleOwnerOfCredentialIdCallback</code> to a lambda that compares <code>Credential.Username</code> with <code>Encoding.UTF8.GetString(Args.UserHandle)</code> and returns the result through <code>Task.FromResult</code> — the user handle was set to the username at registration.</li>
+			<li>Then call <code>CredentialStore.UpdateCounter(AssertionResponse.Id, Result.SignCount)</code>.</li>
+		</ul>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+			<div><strong>Expected result.</strong> The signature is checked and the counter updated, but a passkey sign-in still ends in an error because nobody is signed in yet. TODO 3 finishes it.</div>
+		</div>
+	</div>
+</div>
+
+<div class="of-card mb-3" id="todo-3">
+	<div class="of-card-head">
+		<span class="of-chip">TODO 3</span>
+		<div>
+			<h3>Sign the user in with a session cookie</h3>
+			<p><code>Web/Controllers/PasskeyController.cs</code></p>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<p class="mb-2"><strong>Goal.</strong> Right after <code>UpdateCounter</code>, sign the credential's owner in exactly as <code>AccountController</code> does after a password sign-in. The identity comes from the credential record captured at enrolment, so this also works for single sign-on users who are not in <code>DemoUserStore</code>.</p>
+		<p class="mb-1 mt-3"><strong>Hints</strong></p>
+		<ul class="mb-3">
+			<li>Build a <code>List&lt;Claim&gt;</code> with <code>ClaimTypes.NameIdentifier</code> and <code>ClaimTypes.Name</code> set to <code>Credential.Username</code>, plus <code>&quot;auth_method&quot;</code> = <code>&quot;passkey&quot;</code>, and one <code>ClaimTypes.Role</code> per entry in <code>Credential.Roles</code>.</li>
+			<li>Wrap it in <code>new ClaimsIdentity(Claims, CookieAuthenticationDefaults.AuthenticationScheme)</code>, then a <code>ClaimsPrincipal</code>.</li>
+			<li>Call <code>await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, principal)</code>.</li>
+			<li>Return <code>Ok(new { RedirectUrl = SafeReturnUrl(ReturnUrl) ?? Url.Action(&quot;Profile&quot;, &quot;Account&quot;) })</code> — the sign-in page follows <code>redirectUrl</code> once the cookie is set.</li>
+		</ul>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+			<div><strong>Expected result.</strong> Sign out, click <strong>Sign in with a passkey</strong> on the sign-in page and pick alice's passkey — you land on the profile page with <code>alice</code> in the top bar and <code>auth_method = passkey</code> in the claims.</div>
+		</div>
+	</div>
+</div>
+
+<div class="of-section-head mt-4"><h2>Validate</h2></div>
+
+<div class="of-card mb-3">
+	<div class="of-card-head"><div><h3>In the browser</h3></div></div>
+	<div class="of-card-body">
+		<ol class="ps-3 mb-3">
+			<li class="mb-1">Open <code>@(WebUrl)/Account/Login</code> and sign in as <code>alice</code> / <code>Pass123$</code> — you are sent to <strong>Set up a passkey</strong>. Click <strong>Create a passkey</strong> and confirm on your device — you land on the profile page.</li>
+			<li class="mb-1">Sign out. Click <strong>Sign in with a passkey</strong> and pick alice's passkey — you land on the profile page with <code>alice</code> in the top bar.</li>
+			<li class="mb-1">DevTools → Application → Cookies: <code>.AspNetCore.Cookies</code> is present, <code>HttpOnly</code> and <code>Secure</code> — the same encrypted cookie the password flow issues.</li>
+			<li class="mb-1">On the profile page, the claims include <code>auth_method = passkey</code>.</li>
+			<li class="mb-1">Sign out and sign in as <code>bob</code> / <code>Pass123$</code> — bob is asked to set up a passkey too. Click <strong>Not now</strong> — you still reach the profile page, with <code>auth_method = username_password</code>.</li>
+			<li class="mb-1">Sign out and sign in as <code>alice</code> / <code>Pass123$</code> again — alice is <strong>not</strong> asked to enrol, because she already has a passkey.</li>
+			<li class="mb-1">Sign out, click <strong>Continue with single sign-on</strong> and sign in at the demo provider as <code>bob</code> / <code>bob</code> — you come back to <strong>Set up a passkey</strong>. Create one, sign out, then <strong>Sign in with a passkey</strong> and pick that bob — the profile shows <code>auth_method = passkey</code> and no <code>Admin</code> role (the roles captured at enrolment were the single sign-on user's, which are none).</li>
+		</ol>
+		<p class="mb-3">Both sign-in paths produce the same kind of session. The only difference is the <code>auth_method</code> claim.</p>
+	</div>
+</div>
+
+<div class="of-callout mt-4">
+	<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4" /><path d="m11 12 9-9" /><path d="m17 6 3 3" /></svg></span>
+	<div><strong>Stuck?</strong> The finished code is in <code>solutions/exercise-2/</code> &mdash; open <code>Exercise2-Solution.slnx</code>. Its Exercise page shows each answer with an explanation.</div>
+</div>

@@ -1,0 +1,379 @@
+@model Web.Controllers.IncidentViewModel
+@{
+	ViewData["Title"] = "Incident response";
+
+	static string Clock(DateTimeOffset At) => At.ToLocalTime().ToString("HH:mm:ss");
+}
+
+<div class="of-page-head">
+	<div>
+		<h1>Incident response <span class="of-chip of-chip--neutral">admin</span></h1>
+		<p>Lock a compromised account out, check which client certificate the Orders API accepts, and see which keys protect the messages.</p>
+	</div>
+	<div class="of-page-head-actions align-items-center">
+		<span id="Reconnecting" class="of-chip of-chip--neutral" hidden>Reconnecting&hellip;</span>
+		<a id="SignInAgain" class="btn btn-outline-secondary" href="@Url.Action("Login", "Account", new { ReturnUrl = Url.Action("Index", "Incident") })" hidden>Sign in again</a>
+		<a asp-controller="Verify" asp-action="Index" class="btn btn-outline-secondary">Check my progress</a>
+		<a asp-controller="TokenLedger" asp-action="Index" class="btn btn-outline-secondary">Open token ledger</a>
+	</div>
+</div>
+
+<div class="of-card mb-4">
+	<div class="of-card-head">
+		<div>
+			<h2>Lock out a compromised account</h2>
+			<p>The Orders API revokes the most recent token it saw for that user &mdash; no raw token needed.</p>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<form asp-action="LockOut" method="post" class="d-flex flex-wrap gap-2 align-items-center">
+			<label for="LockOutUser" class="visually-hidden">User to lock out</label>
+			<select id="LockOutUser" name="username" class="form-select w-auto">
+				@foreach (var Name in Model.Users)
+				{
+					<option value="@Name">@Name</option>
+				}
+			</select>
+			<button type="submit" class="btn btn-danger">Lock out</button>
+		</form>
+	</div>
+	<div data-live="lockouts">
+		@if (Model.LockOuts.Count == 0)
+		{
+			<div class="of-card-foot">No lock-outs yet. Open Orders as the user first, so the Orders API has a token to revoke, then lock them out.</div>
+		}
+		else
+		{
+			<div class="of-table-wrap">
+				<table class="of-table">
+					<thead>
+						<tr>
+							<th>Time</th>
+							<th>User</th>
+							<th>Outcome</th>
+						</tr>
+					</thead>
+					<tbody>
+						@foreach (var Row in Model.LockOuts)
+						{
+							<tr>
+								<td class="of-num">@Clock(Row.At)</td>
+								<td class="of-cell-strong">@Row.Username</td>
+								<td>
+									<span class="@(Row.Succeeded ? "of-status of-status--paid" : "of-status text-danger-emphasis bg-danger-subtle border-danger-subtle") text-wrap text-start">@Row.Outcome</span>
+									@if (Row.Hint is not null)
+									{
+										<div class="small text-muted mt-1">@Row.Hint</div>
+									}
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		}
+	</div>
+	<div class="of-card-foot">
+		After a successful lock-out the Web app stops sending the revoked token: the next request carries a new one,
+		and the old one stays in the <a asp-controller="TokenLedger" asp-action="Index">Token ledger</a> as <em>Revoked</em>.
+	</div>
+</div>
+
+<div class="of-card mb-4">
+	<div class="of-card-head">
+		<div>
+			<h2>Client certificate</h2>
+			<p>What this app presents on every call, what the Orders API sees, and whether it can tell a copy from the original.</p>
+		</div>
+	</div>
+	<div data-live="certificate">
+		<div class="of-card-body">
+			<div class="row g-4">
+				<div class="col-lg-6">
+					<div class="small text-muted mb-1">This app presents</div>
+					<dl class="mb-0">
+						<dt>Subject</dt>
+						<dd><code>@Model.PresentedSubject</code></dd>
+						<dt>Thumbprint</dt>
+						<dd><code>@Model.PresentedThumbprint</code> <button type="button" class="btn btn-sm btn-outline-secondary ms-1" data-copy="@Model.PresentedThumbprint">Copy</button></dd>
+						<dt>Expires</dt>
+						<dd>@Model.PresentedExpires.ToLocalTime().ToString("yyyy-MM-dd")</dd>
+						<dt>File</dt>
+						<dd class="mb-0"><code>@Model.PresentedPath</code></dd>
+					</dl>
+				</div>
+				<div class="col-lg-6">
+					<div class="small text-muted mb-1">The Orders API sees</div>
+					@if (!Model.Certificate.Reachable)
+					{
+						<p class="mb-0 text-muted">Orders API not reachable.</p>
+					}
+					else if (Model.Certificate.Refused || Model.Certificate.Seen is null)
+					{
+						<p class="mb-0 text-muted">The Orders API refused <code>GET /api/debug/cert</code> (@Model.Certificate.Status).</p>
+					}
+					else
+					{
+						var Seen = Model.Certificate.Seen;
+
+						<dl class="mb-0">
+							<dt>Subject</dt>
+							<dd><code>@(Seen.Subject ?? "no client certificate")</code></dd>
+							<dt>Thumbprint</dt>
+							<dd><code>@(Seen.Thumbprint ?? "—")</code></dd>
+							<dt>Pinned thumbprint</dt>
+							<dd class="mb-0">
+								@if (Seen.PinnedThumbprint is null)
+								{
+									<span class="of-chip of-chip--neutral">none pinned</span>
+									<span class="small text-muted">any certificate with this subject is accepted</span>
+								}
+								else
+								{
+									<code>@Seen.PinnedThumbprint</code>
+									if (Seen.PinMatches)
+									{
+										<span class="of-status of-status--paid">matches this app</span>
+									}
+									else
+									{
+										<span class="of-status text-danger-emphasis bg-danger-subtle border-danger-subtle">not this app's certificate</span>
+									}
+								}
+							</dd>
+						</dl>
+					}
+				</div>
+			</div>
+
+			<div class="d-flex flex-wrap gap-2 align-items-center mt-3">
+				<form asp-action="TestImpostor" method="post" class="d-inline">
+					<button type="submit" class="btn btn-outline-secondary">Test impostor certificate</button>
+				</form>
+				@if (Model.RetiredExists)
+				{
+					<form asp-action="CheckRetired" method="post" class="d-inline">
+						<button type="submit" class="btn btn-outline-secondary">Check retired certificate</button>
+					</form>
+				}
+				else
+				{
+					<span class="small text-muted">No retired certificate yet. Phase 6 keeps a copy at <code>@Model.RetiredPath</code> before rotating.</span>
+				}
+			</div>
+		</div>
+
+		@if (Model.CertificateChecks.Count > 0)
+		{
+			<div class="of-table-wrap">
+				<table class="of-table">
+					<thead>
+						<tr>
+							<th>Time</th>
+							<th>Check</th>
+							<th>Presented</th>
+							<th>Outcome</th>
+						</tr>
+					</thead>
+					<tbody>
+						@foreach (var Check in Model.CertificateChecks)
+						{
+							<tr>
+								<td class="of-num">@Clock(Check.At)</td>
+								<td><span class="of-chip of-chip--neutral">@Check.Kind</span></td>
+								<td class="of-num">@(Check.Thumbprint is { Length: >= 8 } Thumbprint ? Thumbprint[..8] : "—")</td>
+								<td><span class="@(Check.Accepted ? "of-status of-status--paid" : "of-status text-danger-emphasis bg-danger-subtle border-danger-subtle") text-wrap text-start">@Check.Outcome</span></td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		}
+	</div>
+	<div class="of-card-foot">
+		<strong>Test impostor certificate</strong> presents a new self-signed certificate with the same subject and sends your token to
+		<code>GET /orders/me</code>. With a thumbprint pinned (TODO 4) it must be refused.
+	</div>
+</div>
+
+<div class="of-card mb-4">
+	<div class="of-card-head">
+		<div>
+			<h2>Message encryption</h2>
+			<p>Which keys protect the messages: the one the Orders API encrypts with, and the one the Reports Service last decrypted with.</p>
+		</div>
+	</div>
+	<div class="of-card-body" data-live="encryption">
+		<div class="row g-4">
+			<div class="col-lg-6">
+				<div class="small text-muted mb-1">The Orders API holds</div>
+				@if (!Model.EncryptionKeys.Reachable)
+				{
+					<p class="mb-0 text-muted">Orders API not reachable.</p>
+				}
+				else if (Model.EncryptionKeys.Refused)
+				{
+					<p class="mb-0 text-muted">The Orders API refused <code>GET /api/encryption/keys</code> (@Model.EncryptionKeys.Status).</p>
+				}
+				else if (Model.EncryptionKeys.Keys.Count == 0)
+				{
+					<p class="mb-0 text-muted">No encryption keys configured.</p>
+				}
+				else
+				{
+					<ul class="list-unstyled mb-0">
+						@foreach (var Key in Model.EncryptionKeys.Keys)
+						{
+							<li class="mb-1">
+								<code>@Key.Id</code>
+								@if (Key.IsActive)
+								{
+									<span class="of-status of-status--paid">Active</span>
+								}
+								else
+								{
+									<span class="of-status of-status--pending">Standby</span>
+								}
+							</li>
+						}
+					</ul>
+				}
+			</div>
+			<div class="col-lg-6">
+				<div class="small text-muted mb-1">The Reports Service last decrypted with</div>
+				@if (!Model.LastMessage.Reachable)
+				{
+					<p class="mb-0 text-muted">Reports Service not reachable.</p>
+				}
+				else if (Model.LastMessage.KeyId is null)
+				{
+					<p class="mb-0 text-muted">No message processed yet. Open Orders to publish one.</p>
+				}
+				else
+				{
+					<p class="mb-0">
+						<code>@Model.LastMessage.KeyId</code>
+						@if (Model.LastMessage.ProcessedAt is { } Processed)
+						{
+							<span class="text-muted">at @Clock(Processed)</span>
+						}
+					</p>
+				}
+			</div>
+		</div>
+	</div>
+	<div class="of-card-foot">
+		After rotating, open Orders: the Orders API encrypts the message with its active key and the Reports Service names the key it
+		decrypted with. Keep the old key in the Reports Service until the queue has drained.
+	</div>
+</div>
+
+<div class="of-card">
+	<div class="of-card-head">
+		<div>
+			<h2>Signing keys</h2>
+			<p>Which key signs the tokens, and which keys the Orders API still trusts.</p>
+		</div>
+		<div class="ms-auto">
+			<a asp-controller="SigningKeys" asp-action="Index" class="btn btn-outline-secondary">Open signing keys</a>
+		</div>
+	</div>
+	<div class="of-card-body" data-live="signing">
+		@if (!Model.OrdersApiKeys.Reachable)
+		{
+			<p class="mb-0 text-muted">Orders API not reachable.</p>
+		}
+		else if (Model.OrdersApiKeys.Refused)
+		{
+			<p class="mb-0 text-muted">The Orders API refused <code>GET /api/keys</code> (@Model.OrdersApiKeys.Status).</p>
+		}
+		else
+		{
+			<p class="mb-0">
+				The Web app signs with <code>@(Model.WebSigningKeyId ?? "no active key")</code>; the Orders API trusts
+				@if (Model.OrdersApiKeys.Keys.Count == 0)
+				{
+					<span>no keys.</span>
+				}
+				else
+				{
+					@for (var i = 0; i < Model.OrdersApiKeys.Keys.Count; i++)
+					{
+						<code>@Model.OrdersApiKeys.Keys[i].Id</code>@(i < Model.OrdersApiKeys.Keys.Count - 1 ? ", " : ".")
+					}
+				}
+			</p>
+		}
+	</div>
+</div>
+
+@section Scripts {
+	<script>
+		(() => {
+			const PageUrl   = "@Url.Action("Index", "Incident")";
+			const PollMs    = 5000;
+			const Reconnect = document.getElementById("Reconnecting");
+			const SignIn    = document.getElementById("SignInAgain");
+			let Timer = 0;
+
+			// Copy a thumbprint to the clipboard (event delegation: the cards are re-rendered).
+			document.addEventListener("click", async (Click) => {
+				const Button = Click.target.closest("[data-copy]");
+				if (!Button) {
+					return;
+				}
+
+				try {
+					await navigator.clipboard.writeText(Button.dataset.copy);
+					Button.textContent = "Copied";
+					setTimeout(() => { Button.textContent = "Copy"; }, 1500);
+				} catch {
+					Button.textContent = "Copy failed";
+				}
+			});
+
+			// Re-read the page and swap the live blocks, so the cards follow restarts and new orders
+			// without a reload. The lock-out form lives outside the live blocks and is never replaced.
+			async function Poll() {
+				clearTimeout(Timer);
+
+				try {
+					const Response = await fetch(PageUrl, {
+						headers: { "X-Requested-With": "XMLHttpRequest" },
+						credentials: "same-origin",
+						redirect: "manual"
+					});
+
+					if (Response.type === "opaqueredirect" || Response.status === 401 || Response.status === 403) {
+						// Not signed in (any more): nothing live to show.
+						Reconnect.hidden = true;
+						SignIn.hidden = false;
+						return;
+					}
+
+					if (!Response.ok) {
+						throw new Error("status " + Response.status);
+					}
+
+					const Fresh = new DOMParser().parseFromString(await Response.text(), "text/html");
+
+					document.querySelectorAll("[data-live]").forEach((Block) => {
+						const Next = Fresh.querySelector("[data-live='" + Block.dataset.live + "']");
+						if (Next) {
+							Block.replaceChildren(...Next.childNodes);
+						}
+					});
+
+					Reconnect.hidden = true;
+					SignIn.hidden = true;
+				} catch {
+					Reconnect.hidden = false;
+				}
+
+				Timer = setTimeout(Poll, PollMs);
+			}
+
+			Timer = setTimeout(Poll, PollMs);
+		})();
+	</script>
+}

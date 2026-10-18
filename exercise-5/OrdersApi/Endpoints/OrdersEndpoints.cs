@@ -33,22 +33,28 @@ public static class OrdersEndpoints
 
         var orders = OrderStore.All;
 
-        // TODO 2: Build a ReportsMessage carrying an OBO token and publish it to
-        //         Azure Service Bus so the ReportsService can record this audit event.
+        // ── Exercise 5, TODO 2 ────────────────────────────────────────────────
+        // GOAL: Publish an audit message to Azure Service Bus that carries an
+        // OBO token, so the ReportsService can record who queried the orders
+        // and verify that identity independently.
         //
-        // Steps:
-        //   1. Call oboTokenService.CreateOboToken(user) to get the OBO JWT string.
-        //   2. Create a ReportsMessage with:
-        //        EventType  = "OrdersQueried"
-        //        QueriedBy  = user.Identity!.Name!
-        //        OrderCount = orders.Count()
-        //        Timestamp  = DateTime.UtcNow.ToString("o")
-        //        OboToken   = the JWT from step 1
-        //   3. Serialize it: JsonSerializer.Serialize(reportMsg)
-        //   4. Build a ServiceBusMessage:
-        //        new ServiceBusMessage(jsonBody) { ContentType = "application/json" }
-        //   5. await sender.SendMessageAsync(busMessage)
-        //   6. logger.LogInformation("Published ReportsMessage for user={User}", user.Identity!.Name)
+        // HINT 1 — Call oboTokenService.CreateOboToken(user) to get the OBO JWT.
+        // HINT 2 — Create a ReportsMessage with:
+        //             EventType  = "OrdersQueried"
+        //             QueriedBy  = user.Identity!.Name!
+        //             OrderCount = orders.Count()
+        //             Timestamp  = DateTime.UtcNow.ToString("o")
+        //             OboToken   = the JWT from HINT 1
+        // HINT 3 — Serialize it with JsonSerializer.Serialize(reportMsg) and wrap it in
+        //           new ServiceBusMessage(json) { ContentType = "application/json" }.
+        // HINT 4 — await sender.SendMessageAsync(busMessage), then log
+        //           "Published ReportsMessage for user={User}".
+        // HINT 5 — See solutions/exercise-5/ for the full implementation.
+        //
+        // YOUR CODE STARTS HERE ↓
+
+        // YOUR CODE ENDS HERE ↑
+        // ─────────────────────────────────────────────────────────────────────
 
         return orders;
     }

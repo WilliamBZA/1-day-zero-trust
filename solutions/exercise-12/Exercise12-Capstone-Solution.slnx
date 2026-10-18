@@ -3,5 +3,7 @@
   <Project Path="OrdersApi/OrdersApi.csproj" />
   <Project Path="ReportsService/ReportsService.csproj" />
   <Project Path="SecurityHelper/SecurityHelper.csproj" />
+  <Project Path="AppHost/AppHost.csproj" />
+  <Project Path="ServiceDefaults/ServiceDefaults.csproj" />
   <Project Path="..\..\AzureServiceBusHelper\AzureServiceBusHelper.csproj" />
 </Solution>

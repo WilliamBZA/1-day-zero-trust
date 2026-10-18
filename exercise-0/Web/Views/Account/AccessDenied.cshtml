@@ -1,0 +1,29 @@
+@{
+	ViewData["Title"] = "Access denied";
+}
+
+<div class="of-card mb-4">
+	<div class="of-empty of-empty--danger">
+		<span class="of-empty-icon">
+			<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg>
+		</span>
+		<h2>403 &mdash; you do not have access to this page</h2>
+		<p>You are authenticated, but you do not satisfy the <code>AdminOnly</code> policy. Sign in as <code>alice</code> (Admin) to reach the Orders page.</p>
+		<div class="d-flex flex-wrap gap-2 justify-content-center">
+			<a asp-controller="Home" asp-action="Index" class="btn btn-primary">Back to the concept map</a>
+			<a asp-controller="Account" asp-action="Login" class="btn btn-outline-secondary">Sign in as alice</a>
+		</div>
+	</div>
+</div>
+
+<div class="of-callout">
+	<span class="of-callout-icon">
+		<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5" /><path d="M12 7.5h.01" /></svg>
+	</span>
+	<span>
+		<strong>What just happened.</strong>
+		The <strong>PEP</strong> (<code>UseAuthorization</code> + <code>[Authorize(Policy = "AdminOnly")]</code>)
+		received a <strong>Failure</strong> from the <strong>PDP</strong> (<code>AdminHandler</code>)
+		and returned 403 before the Orders action ran.
+	</span>
+</div>

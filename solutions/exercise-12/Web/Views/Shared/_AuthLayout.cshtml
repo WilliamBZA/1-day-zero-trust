@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<meta name="description" content="OrderFlow - order management for modern commerce teams." />
+	<meta name="theme-color" content="#0f172a" />
+	<title>@ViewData["Title"] - OrderFlow</title>
+	<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E%3Cpath d='M9 11h14M9 16h9M9 21h5' stroke='white' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E" />
+	<script type="importmap"></script>
+	<link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+	<link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+</head>
+<body>
+	<div class="of-auth">
+		<section class="of-auth-panel">
+			<a class="of-brand" asp-area="" asp-controller="Home" asp-action="Index">
+				<svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
+					<rect width="32" height="32" rx="8" fill="#4f46e5" />
+					<path d="M9 11h14M9 16h9M9 21h5" stroke="#fff" stroke-width="2.5" stroke-linecap="round" />
+				</svg>
+				<span class="of-brand-name">Order<span>Flow</span></span>
+			</a>
+
+			<h1>Order management your security team can sign off on.</h1>
+			<p>Every request is authenticated, every token is scoped, and nothing is trusted just because it came from inside the network.</p>
+
+			<ul class="of-auth-points">
+				<li>
+					<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
+					Short-lived, audience-scoped access tokens
+				</li>
+				<li>
+					<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
+					Single sign-on through your existing identity provider
+				</li>
+				<li>
+					<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
+					Policy checked at every service boundary
+				</li>
+			</ul>
+		</section>
+
+		<section class="of-auth-form">
+			<div class="of-auth-form-inner">
+				@RenderBody()
+			</div>
+		</section>
+	</div>
+
+	<script src="~/lib/jquery/dist/jquery.min.js"></script>
+	<script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
+	<script src="~/js/site.js" asp-append-version="true"></script>
+	@await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

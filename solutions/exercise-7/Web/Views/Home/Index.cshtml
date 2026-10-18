@@ -1,40 +1,139 @@
 @{
-    ViewData["Title"] = "Authentication Demo";
+	ViewData["Title"] = "Dashboard";
+
+	var IsAuthenticated = User.Identity?.IsAuthenticated == true;
+
+	// Summary figures mirror the demo order list in OrdersController.
+	const int OrderCount = 6;
+	const decimal OrderValue = 5339.94m;
 }
 
+<div class="of-page-head">
+	<div>
+		<h1>Dashboard</h1>
+		<p>Order activity across your workspace.</p>
+	</div>
+	<div class="of-page-head-actions">
+		<a asp-controller="Orders" asp-action="Index" class="btn btn-outline-secondary">View orders</a>
+		@if (!IsAuthenticated)
+		{
+			<a asp-controller="Account" asp-action="Login" class="btn btn-primary">Sign in</a>
+		}
+	</div>
+</div>
+
+<div class="of-callout of-callout--brand mb-4">
+	<span class="of-callout-icon">
+		<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 4V3h6v1" /><path d="m9 12 2 2 4-4" /><path d="M9 17h6" /></svg>
+	</span>
+	<span>
+		<strong>Exercise 7 solution &mdash; Async time-anchored OBO validation.</strong>
+		The <a asp-controller="Exercise" asp-action="Index">Exercise page</a> walks through every answer;
+			watch the outcome in the <a asp-controller="AuditLog" asp-action="Index">Audit log</a> and check your progress on <a asp-controller="Verify" asp-action="Index">Verify</a>.
+	</span>
+</div>
+
+<div class="of-stats">
+	<div class="of-stat">
+		<div class="of-stat-label">
+			<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5z" /><path d="M3 8l9 5 9-5" /></svg>
+			Open orders
+		</div>
+		<div class="of-stat-value">@OrderCount</div>
+		<div class="of-stat-meta">Across 2 accounts</div>
+	</div>
+
+	<div class="of-stat">
+		<div class="of-stat-label">
+			<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18" /><path d="M16.5 7.5A3.5 3.5 0 0 0 13 5h-2a3 3 0 0 0 0 6h2a3 3 0 0 1 0 6h-2a3.5 3.5 0 0 1-3.5-2.5" /></svg>
+			Order value
+		</div>
+		<div class="of-stat-value">@OrderValue.ToString("C0")</div>
+		<div class="of-stat-meta">Last 30 days</div>
+	</div>
+
+	<div class="of-stat">
+		<div class="of-stat-label">
+			<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5" /><path d="M2 20a7 7 0 0 1 14 0" /><path d="M16 5.5a3.5 3.5 0 0 1 0 7" /></svg>
+			Team members
+		</div>
+		<div class="of-stat-value">2</div>
+		<div class="of-stat-meta">1 administrator, 1 member</div>
+	</div>
+
+	<div class="of-stat">
+		<div class="of-stat-label">
+			<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg>
+			Session
+		</div>
+		<div class="of-stat-value">@(IsAuthenticated ? "Active" : "None")</div>
+		<div class="of-stat-meta">@(IsAuthenticated ? "Authenticated by cookie" : "Not signed in")</div>
+	</div>
+</div>
+
 <div class="row g-4">
-    <div class="col-lg-6">
-        <div class="card h-100 shadow-sm">
-            <div class="card-body">
-                <h2 class="h4">Username/Password + Cookie Auth</h2>
-                <p class="mb-2">Use form login for interactive MVC pages.</p>
-                <ul>
-                    <li>Demo users: <code>alice</code> / <code>Pass123$</code></li>
-                    <li>Demo users: <code>bob</code> / <code>Pass123$</code></li>
-                </ul>
-                <a asp-controller="Account" asp-action="Login" class="btn btn-primary">Login</a>
-                <a asp-controller="Account" asp-action="Profile" class="btn btn-outline-secondary">Profile</a>
-            </div>
-        </div>
-    </div>
+	<div class="col-lg-6">
+		<div class="of-card h-100">
+			<div class="of-card-head">
+				<div>
+					<h2>Password sign-in</h2>
+					<p>Cookie-authenticated session for interactive pages.</p>
+				</div>
+			</div>
+			<div class="of-card-body">
+				<p class="mb-3">Sign in with a username and password to get a cookie-backed session for the MVC pages.</p>
 
-    <div class="col-lg-6">
-        <div class="card h-100 shadow-sm">
-            <div class="card-body">
-                <h2 class="h4">OpenID Connect Login</h2>
-                <p class="mb-3">Challenge the OpenID provider and return with an authenticated session.</p>
-                <a asp-controller="Account" asp-action="OpenIdLogin" class="btn btn-success">Login with OpenID Connect</a>
-            </div>
-        </div>
-    </div>
+				<div class="of-callout mb-3">
+					<span class="of-callout-icon">
+						<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5" /><path d="M4.5 20a7.5 7.5 0 0 1 15 0" /></svg>
+					</span>
+					<span>
+						<strong>Demo accounts.</strong>
+						<code>alice</code> / <code>Pass123$</code> (Admin) &middot; <code>bob</code> / <code>Pass123$</code> (User)
+					</span>
+				</div>
 
-    <div class="col-12">
-        <div class="card shadow-sm">
-            <div class="card-body">
-                <h2 class="h4">JWT Token Flow (API)</h2>
-                <p class="mb-2">Issue a JWT token using username/password, then call a protected endpoint.</p>
-                <a asp-controller="JwtBrowser" asp-action="Index" class="btn btn-primary mb-3">Open Browser JWT Demo</a>
-<pre class="bg-light p-3 border rounded"><code>POST /api/auth/token
+				<div class="d-flex flex-wrap gap-2">
+					<a asp-controller="Account" asp-action="Login" class="btn btn-primary">Sign in</a>
+					<a asp-controller="Account" asp-action="Profile" class="btn btn-outline-secondary">View profile</a>
+				</div>
+			</div>
+		</div>
+	</div>
+
+	<div class="col-lg-6">
+		<div class="of-card h-100">
+			<div class="of-card-head">
+				<div>
+					<h2>Single sign-on</h2>
+					<p>OpenID Connect against an external identity provider.</p>
+				</div>
+			</div>
+			<div class="of-card-body">
+				<p class="mb-3">Challenge the OpenID Connect provider and return to OrderFlow with an authenticated session and a set of federated claims.</p>
+				<a asp-controller="Account" asp-action="OpenIdLogin" class="btn btn-outline-secondary">Continue with single sign-on</a>
+			</div>
+		</div>
+	</div>
+
+	<div class="col-12">
+		<div class="of-card">
+			<div class="of-card-head">
+				<div>
+					<h2>Developer &mdash; API access tokens</h2>
+					<p>Exchange credentials for a JWT, then call a protected endpoint.</p>
+				</div>
+				<div class="of-page-head-actions">
+					<a asp-controller="JwtBrowser" asp-action="Index" class="btn btn-primary">Open token inspector</a>
+				</div>
+			</div>
+			<div class="of-card-body">
+				<div class="of-codeblock">
+					<div class="of-codeblock-head">
+						<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+						HTTP
+					</div>
+<pre><code>POST /api/auth/token
 Content-Type: application/json
 
 {
@@ -44,71 +143,72 @@ Content-Type: application/json
 
 GET /api/auth/me
 Authorization: Bearer &lt;access_token&gt;</code></pre>
-            </div>
-        </div>
-    </div>
+				</div>
+			</div>
+		</div>
+	</div>
 
-    <div class="col-12">
-        <div class="card shadow-sm border-secondary">
-            <div class="card-header bg-secondary bg-opacity-10 fw-semibold">
-                Alternative Approaches to Async Identity Propagation
-            </div>
-            <div class="card-body">
-                <p class="mb-3 text-muted">Time-anchored validation (this exercise) is one of several patterns. Each trades off security, complexity, and coupling differently.</p>
-                <div class="d-flex flex-column gap-4">
+	<div class="col-12">
+		<div class="of-card">
+			<div class="of-card-head">
+				<div>
+					<h2>Alternative approaches to async identity propagation</h2>
+					<p>Time-anchored validation (this exercise) is one of several patterns. Each trades off security, complexity, and coupling differently.</p>
+				</div>
+			</div>
+			<div class="of-card-body">
+				<div class="of-options">
+					<div class="of-option">
+						<h3>Option A &mdash; Long-lived async token</h3>
+						<p>Issue a second OBO token with a lifetime matching the message TTL (e.g., 24 hours) alongside or instead of the short-lived one.</p>
+						<ul>
+							<li><strong>Pro:</strong> No changes to the consumer &mdash; standard lifetime validation works.</li>
+							<li><strong>Con:</strong> A message stolen from the queue gives an attacker a 24-hour valid credential. Dead-letter queues often have long retention; leaked messages become leaked credentials.</li>
+							<li><strong>When to use:</strong> Low-sensitivity workloads where message theft is not a realistic threat, or when operational simplicity is paramount.</li>
+						</ul>
+					</div>
 
-                    <div>
-                        <h6 class="fw-semibold mb-1">Option A — Long-lived async token</h6>
-                        <p class="text-muted small mb-1">Issue a second OBO token with a lifetime matching the message TTL (e.g., 24 hours) alongside or instead of the short-lived one.</p>
-                        <ul class="text-muted small mb-0">
-                            <li><strong>Pro:</strong> No changes to the consumer — standard lifetime validation works.</li>
-                            <li><strong>Con:</strong> A message stolen from the queue gives an attacker a 24-hour valid credential. Dead-letter queues often have long retention; leaked messages become leaked credentials.</li>
-                            <li><strong>When to use:</strong> Low-sensitivity workloads where message theft is not a realistic threat, or when operational simplicity is paramount.</li>
-                        </ul>
-                    </div>
+					<div class="of-option">
+						<h3>Option B &mdash; Clear identity data (no token)</h3>
+						<p>Skip the JWT entirely. Embed the identity fields directly in the message body as plain JSON &mdash; <code>userId</code>, <code>roles</code>, <code>timestamp</code>.</p>
+						<ul>
+							<li><strong>Pro:</strong> No expiry problem. Dead simple to implement and consume.</li>
+							<li><strong>Con:</strong> No cryptographic proof of origin. Any service (or attacker) that can publish to the queue can claim to be any user. The consumer has no way to verify the claims haven't been tampered with.</li>
+							<li><strong>When to use:</strong> Only in fully trusted internal networks where queue access is itself the authorization boundary and message integrity is enforced at the transport layer (e.g., private VNET + managed identity on the sender).</li>
+						</ul>
+					</div>
 
-                    <div>
-                        <h6 class="fw-semibold mb-1">Option B — Clear identity data (no token)</h6>
-                        <p class="text-muted small mb-1">Skip the JWT entirely. Embed the identity fields directly in the message body as plain JSON — <code>userId</code>, <code>roles</code>, <code>timestamp</code>.</p>
-                        <ul class="text-muted small mb-0">
-                            <li><strong>Pro:</strong> No expiry problem. Dead simple to implement and consume.</li>
-                            <li><strong>Con:</strong> No cryptographic proof of origin. Any service (or attacker) that can publish to the queue can claim to be any user. The consumer has no way to verify the claims haven't been tampered with.</li>
-                            <li><strong>When to use:</strong> Only in fully trusted internal networks where queue access is itself the authorization boundary and message integrity is enforced at the transport layer (e.g., private VNET + managed identity on the sender).</li>
-                        </ul>
-                    </div>
+					<div class="of-option">
+						<h3>Option C &mdash; Self-signed data structure</h3>
+						<p>The originating service (OrdersApi) signs the identity payload with its own private key and embeds the signature alongside the claims in the message body &mdash; without a separate token issuer.</p>
+						<ul>
+							<li><strong>Pro:</strong> No external dependency. Receiver verifies using OrdersApi's well-known public key. Expiry can be set to message TTL. Tamper-evident without a central authority.</li>
+							<li><strong>Con:</strong> Key distribution &mdash; consumers must securely obtain and rotate the sender's public key. No standardised revocation. Competes with JWT (which is already a self-signed structure with a standard library ecosystem).</li>
+							<li><strong>When to use:</strong> Service mesh scenarios where each service has a certificate identity (mTLS), and the message signature is just an extension of that transport-level identity.</li>
+						</ul>
+					</div>
 
-                    <div>
-                        <h6 class="fw-semibold mb-1">Option C — Self-signed data structure</h6>
-                        <p class="text-muted small mb-1">The originating service (OrdersApi) signs the identity payload with its own private key and embeds the signature alongside the claims in the message body — without a separate token issuer.</p>
-                        <ul class="text-muted small mb-0">
-                            <li><strong>Pro:</strong> No external dependency. Receiver verifies using OrdersApi's well-known public key. Expiry can be set to message TTL. Tamper-evident without a central authority.</li>
-                            <li><strong>Con:</strong> Key distribution — consumers must securely obtain and rotate the sender's public key. No standardised revocation. Competes with JWT (which is already a self-signed structure with a standard library ecosystem).</li>
-                            <li><strong>When to use:</strong> Service mesh scenarios where each service has a certificate identity (mTLS), and the message signature is just an extension of that transport-level identity.</li>
-                        </ul>
-                    </div>
+					<div class="of-option">
+						<h3>Option D &mdash; Token signed by a trusted issuer (external IdP)</h3>
+						<p>Use an access token issued directly by Entra ID (or another IdP) on behalf of the user, embedded in the message. The consumer validates against the IdP's JWKS endpoint.</p>
+						<ul>
+							<li><strong>Pro:</strong> Tokens are independently verifiable by any consumer with internet access. Standard OAuth2/OIDC tooling applies. Revocation via the IdP is possible.</li>
+							<li><strong>Con:</strong> Requires the sender to hold a delegated token (refresh token or client credentials) at message-publish time. Token expiry is still a concern for long-lived queues &mdash; needs refresh logic or long-lived tokens. Creates a hard dependency on the IdP's availability.</li>
+							<li><strong>When to use:</strong> Multi-tenant systems or federated architectures where the consumer doesn't share a signing key with the producer and must validate identity against an external source of truth.</li>
+						</ul>
+					</div>
 
-                    <div>
-                        <h6 class="fw-semibold mb-1">Option D — Token signed by a trusted issuer (external IdP)</h6>
-                        <p class="text-muted small mb-1">Use an access token issued directly by Entra ID (or another IdP) on behalf of the user, embedded in the message. The consumer validates against the IdP's JWKS endpoint.</p>
-                        <ul class="text-muted small mb-0">
-                            <li><strong>Pro:</strong> Tokens are independently verifiable by any consumer with internet access. Standard OAuth2/OIDC tooling applies. Revocation via the IdP is possible.</li>
-                            <li><strong>Con:</strong> Requires the sender to hold a delegated token (refresh token or client credentials) at message-publish time. Token expiry is still a concern for long-lived queues — needs refresh logic or long-lived tokens. Creates a hard dependency on the IdP's availability.</li>
-                            <li><strong>When to use:</strong> Multi-tenant systems or federated architectures where the consumer doesn't share a signing key with the producer and must validate identity against an external source of truth.</li>
-                        </ul>
-                    </div>
-
-                    <div>
-                        <h6 class="fw-semibold mb-1">Option E — Refresh token held by the producer</h6>
-                        <p class="text-muted small mb-1">OrdersApi stores the user's OAuth2 refresh token and exchanges it for a fresh access token immediately before publishing each message.</p>
-                        <ul class="text-muted small mb-0">
-                            <li><strong>Pro:</strong> Consumer always receives a freshly issued, short-lived token. No time-anchoring complexity. Works with any standard JWT consumer.</li>
-                            <li><strong>Con:</strong> The producer must securely store refresh tokens per user — a significant credential management burden. Refresh tokens can be revoked by the user or IdP, breaking the pipeline silently. Introduces a synchronous IdP call in an otherwise async flow.</li>
-                            <li><strong>When to use:</strong> When you already have a robust token store (e.g., a cache backed by Azure Key Vault) and the IdP's token endpoint is highly available. Common in OAuth2 Authorization Code flows where a service acts on behalf of a user over time.</li>
-                        </ul>
-                    </div>
-
-                </div>
-            </div>
-        </div>
-    </div>
+					<div class="of-option">
+						<h3>Option E &mdash; Refresh token held by the producer</h3>
+						<p>OrdersApi stores the user's OAuth2 refresh token and exchanges it for a fresh access token immediately before publishing each message.</p>
+						<ul>
+							<li><strong>Pro:</strong> Consumer always receives a freshly issued, short-lived token. No time-anchoring complexity. Works with any standard JWT consumer.</li>
+							<li><strong>Con:</strong> The producer must securely store refresh tokens per user &mdash; a significant credential management burden. Refresh tokens can be revoked by the user or IdP, breaking the pipeline silently. Introduces a synchronous IdP call in an otherwise async flow.</li>
+							<li><strong>When to use:</strong> When you already have a robust token store (e.g., a cache backed by Azure Key Vault) and the IdP's token endpoint is highly available. Common in OAuth2 Authorization Code flows where a service acts on behalf of a user over time.</li>
+						</ul>
+					</div>
+				</div>
+			</div>
+		</div>
+	</div>
 </div>

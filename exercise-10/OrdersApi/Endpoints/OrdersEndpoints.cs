@@ -63,6 +63,7 @@ public static class OrdersEndpoints
 		//           to "application/octet-stream", and set MessageId = messageId.
 		// HINT 3 — Stamp the key ID for the receiver:
 		//           busMessage.ApplicationProperties["x-key-id"] = keyId
+		// HINT 4 — See solutions/exercise-10/ for the full implementation.
 		//
 		// YOUR CODE STARTS HERE ↓
 		var (keyId, encrypted)  = ("", ""); // TODO: call encryptionService.Encrypt(json)

@@ -49,7 +49,7 @@ public static class OrdersEndpoints
         };
 
         // ── Exercise 11, TODO 3 ────────────────────────────────────────────────
-        // GOAL: Switch from full-body encryption (TODO 10.2) to field-level
+        // GOAL: Switch from full-body encryption (exercise 10) to field-level
         // encryption. The broker should be able to read EventType and OrderCount
         // for routing without having the encryption key.
         //

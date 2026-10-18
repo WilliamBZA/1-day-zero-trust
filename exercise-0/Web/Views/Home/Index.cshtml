@@ -1,0 +1,125 @@
+@{
+	ViewData["Title"] = "Policy concept map";
+}
+
+<div class="of-page-head">
+	<div>
+		<h1>PAP, PIP, PDP and PEP &mdash; in code</h1>
+		<p>Every security concept from the policy model has a concrete location in this application's source. Find each one before moving on to exercise 1.</p>
+	</div>
+	<div class="of-page-head-actions">
+		<a asp-controller="Orders" asp-action="Index" class="btn btn-outline-secondary">Open orders</a>
+		<a asp-controller="Account" asp-action="Login" class="btn btn-primary">Sign in</a>
+	</div>
+</div>
+
+<div class="of-callout of-callout--brand mb-4">
+	<span class="of-callout-icon">
+		<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 4V3h6v1" /><path d="m9 12 2 2 4-4" /><path d="M9 17h6" /></svg>
+	</span>
+	<span>
+		<strong>Exercise 0 &mdash; Finding the PDP, PEP, and PIP in code.</strong>
+		Instructions, expected results and validation steps are on the <a asp-controller="Exercise" asp-action="Index">Exercise page</a>.
+	</span>
+</div>
+
+<div class="row g-4 mb-4">
+	<div class="col-lg-6">
+		<div class="of-card h-100">
+			<div class="of-card-head">
+				<div>
+					<h2>PAP &mdash; Policy Administration Point</h2>
+					<p>Where policies are <em>defined</em>.</p>
+				</div>
+				<span class="of-chip">PAP</span>
+			</div>
+			<div class="of-card-body">
+				<p class="mb-2"><code>Program.cs</code> &rarr; <code>AddAuthorization(...)</code></p>
+				<p class="of-note mb-0">
+					The <code>"AdminOnly"</code> policy is declared here. It names what requirement must
+					be satisfied &mdash; but contains no decision logic itself.
+				</p>
+			</div>
+		</div>
+	</div>
+
+	<div class="col-lg-6">
+		<div class="of-card h-100">
+			<div class="of-card-head">
+				<div>
+					<h2>PIP &mdash; Policy Information Point</h2>
+					<p>Where identity <em>attributes</em> come from.</p>
+				</div>
+				<span class="of-chip of-chip--neutral">PIP</span>
+			</div>
+			<div class="of-card-body">
+				<p class="mb-2">
+					<code>Services/DemoUserStore.cs</code><br />
+					<code>Controllers/AccountController.cs</code> &rarr; <code>Login</code> POST
+				</p>
+				<p class="of-note mb-0">
+					The store holds usernames and roles. At login, <code>AccountController</code> reads
+					from it and writes the role claims into the cookie &mdash; the data the PDP will read later.
+				</p>
+			</div>
+		</div>
+	</div>
+
+	<div class="col-lg-6">
+		<div class="of-card h-100">
+			<div class="of-card-head">
+				<div>
+					<h2>PDP &mdash; Policy Decision Point</h2>
+					<p>Where the <em>decision</em> is made.</p>
+				</div>
+				<span class="of-chip">PDP</span>
+			</div>
+			<div class="of-card-body">
+				<p class="mb-2"><code>Authorization/AdminHandler.cs</code></p>
+				<p class="of-note mb-0">
+					<code>AdminHandler</code> is called by <code>IAuthorizationService</code> for every
+					request to a protected endpoint. It reads the role claim (from the PIP, via the cookie)
+					and calls <code>Context.Succeed()</code> or leaves it unset.
+				</p>
+			</div>
+		</div>
+	</div>
+
+	<div class="col-lg-6">
+		<div class="of-card h-100">
+			<div class="of-card-head">
+				<div>
+					<h2>PEP &mdash; Policy Enforcement Point</h2>
+					<p>Where the decision is <em>enforced</em>.</p>
+				</div>
+				<span class="of-chip of-chip--neutral">PEP</span>
+			</div>
+			<div class="of-card-body">
+				<p class="mb-2">
+					<code>Program.cs</code> &rarr; <code>UseAuthorization()</code><br />
+					<code>Controllers/OrdersController.cs</code> &rarr; <code>[Authorize(Policy = "AdminOnly")]</code>
+				</p>
+				<p class="of-note mb-0">
+					The middleware intercepts requests. The attribute declares which endpoints are
+					protected. Together they ensure the handler never runs unless the PDP said yes.
+				</p>
+			</div>
+		</div>
+	</div>
+</div>
+
+<div class="of-card">
+	<div class="of-card-head">
+		<div>
+			<h2>Try it</h2>
+			<p>Three steps to see the model end to end.</p>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<ol class="mb-0">
+			<li>Sign in as <code>alice</code> / <code>Pass123$</code> &mdash; alice has the <strong>Admin</strong> role. Open Orders. You should see all six orders.</li>
+			<li>Sign out. Sign in as <code>bob</code> / <code>Pass123$</code> &mdash; bob has no roles. Open Orders. You should be redirected to Access denied.</li>
+			<li>Open <code>Authorization/AdminHandler.cs</code>. That is the only place in this application where the question &ldquo;is this user an admin?&rdquo; is answered.</li>
+		</ol>
+	</div>
+</div>

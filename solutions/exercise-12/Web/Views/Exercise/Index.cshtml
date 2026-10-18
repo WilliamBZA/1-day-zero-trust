@@ -1,0 +1,551 @@
+@inject Microsoft.Extensions.Configuration.IConfiguration Config
+@{
+	ViewData["Title"] = "Exercise 12";
+
+	// Live progress needs the admin-only Verify/Status; everyone else gets the sign-in note.
+	var IsAdmin = User.IsInRole("Admin");
+
+	// Links follow the ports this copy runs on, so the exercise and solution apps can share this text.
+	var WebUrl = $"{Context.Request.Scheme}://{Context.Request.Host}";
+	var OrdersApiUrl = (Config["services:ordersapi:https:0"] ?? $"https://localhost:{(Context.Request.Host.Port ?? 443) + 1}").TrimEnd('/');
+	var ReportsUrl = (Config["services:reportsservice:https:0"] ?? $"https://localhost:{(Context.Request.Host.Port ?? 443) + 2}").TrimEnd('/');
+}
+
+<div class="of-page-head">
+	<div>
+		<h1>Exercise 12 &mdash; Operation Lockdown</h1>
+		<p>Topic 9 · Capstone</p>
+	</div>
+	<div class="of-page-head-actions align-items-center">
+		<a asp-controller="Verify" asp-action="Index" class="btn btn-primary">Check my progress</a>
+		<span class="of-chip">Solution</span>
+		<span class="of-chip of-chip--neutral">4 TODOs</span>
+	</div>
+</div>
+
+<div class="of-callout of-callout--brand mb-4">
+	<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5" /><path d="M12 8h.01" /></svg></span>
+	<div>
+		<p class="mb-2"><strong>The scenario.</strong> Alice's admin JWT has turned up in a log shipped to a third-party analytics service. Her signing key, the message encryption key and the web app's client certificate may have leaked with it. You have to shut the attacker out without taking the system down.</p>
+		<p class="mb-0">You will build the two missing pieces — a single-call incident endpoint that revokes a user's current token by username, and certificate thumbprint pinning — and then run a six-phase breach response that exercises every defence built in the workshop: revocation, signing key rotation, encryption key rotation, and certificate rotation. From this exercise on, the Orders API requires the web app's client certificate on <strong>every</strong> HTTPS request.</p>
+	</div>
+</div>
+
+<div class="row g-4 mb-4">
+	<div class="col-lg-7">
+		<div class="of-card h-100">
+			<div class="of-card-head">
+				<div>
+					<h2>Before you start</h2>
+					<p>Open, run, sign in.</p>
+				</div>
+			</div>
+			<div class="of-card-body">
+				<ol class="ps-3 mb-0">
+					<li class="mb-1">Open <code>solutions/exercise-12/Exercise12-Capstone-Solution.slnx</code> in Visual Studio (or VS Code / Rider).</li>
+					<li class="mb-1">Set <strong>AppHost</strong> as the startup project and run it (F5), or <code>dotnet run --project solutions/exercise-12/AppHost</code>. The Aspire dashboard lists every service; the URLs are also on the right.</li>
+					<li class="mb-1">Demo accounts: <code>alice</code> / <code>Pass123$</code> (Admin) and <code>bob</code> / <code>Pass123$</code> (User).</li>
+					<li class="mb-1">First time only: trust the HTTPS development certificate with <code>dotnet dev-certs https --trust</code>.</li>
+					<li class="mb-1">Paste the Azure Service Bus connection string you were given into <code>ServiceBus:ConnectionString</code> in both <code>OrdersApi/appsettings.json</code> and <code>ReportsService/appsettings.json</code>, replacing <code>&lt;your-connection-string&gt;</code>.</li>
+					<li class="mb-1">The web app creates its client certificate, <code>Web/certs/web-client.pfx</code> (password <code>workshop</code>), the first time it starts. The playbook uses it to call the Orders API directly.</li>
+					<li class="mb-1">Sign in as <code>alice</code>, then open <a asp-controller="Incident" asp-action="Index">Incident response</a> under <strong>Security demo</strong>. The lock-out, the certificate checks and the encryption-key check of the playbook below all happen there. Each TODO also shows a live status on this page; <a asp-controller="Verify" asp-action="Index">Verify</a> gives the reasoning.</li>
+				</ol>
+			</div>
+		</div>
+	</div>
+	<div class="col-lg-5">
+		<div class="of-card h-100">
+			<div class="of-card-head">
+				<div>
+					<h2>Services</h2>
+					<p>Where this copy of the exercise is running.</p>
+				</div>
+			</div>
+			<table class="of-deftable">
+				<tbody>
+					<tr><th>Web</th><td><code>@(WebUrl)</code></td></tr>
+					<tr><th>Orders API</th><td><code>@(OrdersApiUrl)</code></td></tr>
+					<tr><th>Reports Service</th><td><code>@(ReportsUrl)</code></td></tr>
+					<tr><th>Projects</th><td><code>Web</code> <code>OrdersApi</code> <code>ReportsService</code> <code>SecurityHelper</code></td></tr>
+				</tbody>
+			</table>
+		</div>
+	</div>
+</div>
+
+<div class="of-callout mb-4">
+	<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4" /><path d="m11 12 9-9" /><path d="m17 6 3 3" /></svg></span>
+	<div><strong>You are running the solution.</strong> Every TODO below is already implemented. The grey panel under each one shows the finished code, why it works, and the mistake people usually make.</div>
+</div>
+
+<div class="of-section-head">
+	<h2>TODOs</h2>
+	<div class="d-flex flex-wrap gap-1"><a class="of-chip of-chip--neutral text-decoration-none" href="#todo-1">1</a><a class="of-chip of-chip--neutral text-decoration-none" href="#todo-2">2</a><a class="of-chip of-chip--neutral text-decoration-none" href="#todo-3">3</a><a class="of-chip of-chip--neutral text-decoration-none" href="#todo-4">4</a></div>
+	<span id="ProgressReconnecting" class="of-chip of-chip--neutral ms-auto" hidden>Reconnecting&hellip;</span>
+	<span id="ProgressNote" class="of-note m-0 ms-auto" hidden="@(IsAdmin ? "hidden" : null)"><a href="@Url.Action("Login", "Account", new { ReturnUrl = Url.Action("Index", "Exercise") })">Sign in as alice</a> to see live progress.</span>
+</div>
+
+<div class="of-card mb-3" id="todo-1">
+	<div class="of-card-head">
+		<span class="of-chip">TODO 1</span>
+		<div>
+			<h3>Implement RecentTokenStore</h3>
+			<p><code>OrdersApi/Services/RecentTokenStore.cs</code></p>
+		</div>
+		<div class="ms-auto d-flex align-items-center gap-2" data-progress="1" hidden>
+			<span class="of-status of-status--pending" data-progress-pill>Checking&hellip;</span>
+			<a class="small" asp-controller="Verify" asp-action="Index" asp-fragment="todo-1">Why?</a>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<p class="mb-2"><strong>Goal.</strong> Remember the most recent token (<code>jti</code> and expiry) seen for each user, so a responder can find it by username alone.</p>
+		<p class="mb-1 mt-3"><strong>Hints</strong></p>
+		<ul class="mb-3">
+			<li>Back it with a <code>ConcurrentDictionary&lt;string, (string Jti, DateTime Expiry)&gt;</code>.</li>
+			<li><code>Record(username, jti, expiry)</code>: <code>_store[username] = (jti, expiry);</code> — the latest token wins.</li>
+			<li><code>TryGet(username, out jti, out expiry)</code>: use <code>TryGetValue</code>, unpack the tuple into the <code>out</code> parameters and return <code>true</code>; otherwise set <code>jti = &quot;&quot;</code> and <code>expiry = default</code> and return <code>false</code>.</li>
+		</ul>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+			<div><strong>Expected result.</strong> Compiles; nothing records anything yet. With TODOs 2 and 3 done, locking a user out on <a asp-controller="Incident" asp-action="Index">Incident response</a> no longer fails with <code>NotImplementedException</code>.</div>
+		</div>
+	</div>
+	<div class="of-card-foot" id="solution-1">
+		<p class="mb-2"><strong>Solution</strong></p>
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				C#
+			</div>
+<pre><code>private readonly ConcurrentDictionary&lt;string, (string Jti, DateTime Expiry)&gt; _store = new();
+
+public void Record(string username, string jti, DateTime expiry) =&gt;
+    _store[username] = (jti, expiry);
+
+public bool TryGet(string username, out string jti, out DateTime expiry)
+{
+    if (_store.TryGetValue(username, out var entry))
+    {
+        jti    = entry.Jti;
+        expiry = entry.Expiry;
+        return true;
+    }
+    jti    = &quot;&quot;;
+    expiry = default;
+    return false;
+}</code></pre>
+		</div>
+		<p class="mb-2"><strong>Why it works.</strong> During an incident the responder knows <strong>who</strong> is compromised, not which token string the attacker holds. Keeping the latest <code>jti</code> per user turns "revoke alice's token" into a lookup. The expiry travels with it, so the revocation list can forget the entry once the token would have expired anyway.</p>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20z" /><path d="M12 10v4" /><path d="M12 17h.01" /></svg></span>
+			<div><strong>Watch out.</strong> Only the <strong>most recent</strong> token per user is kept. If alice holds two live tokens, the older one survives the incident call — follow up with a signing key rotation (Phase 3) when every token of that user must die.</div>
+		</div>
+	</div>
+</div>
+
+<div class="of-card mb-3" id="todo-2">
+	<div class="of-card-head">
+		<span class="of-chip">TODO 2</span>
+		<div>
+			<h3>Record the token on every request</h3>
+			<p><code>OrdersApi/Endpoints/OrdersEndpoints.cs</code></p>
+		</div>
+		<div class="ms-auto d-flex align-items-center gap-2" data-progress="2" hidden>
+			<span class="of-status of-status--pending" data-progress-pill>Checking&hellip;</span>
+			<a class="small" asp-controller="Verify" asp-action="Index" asp-fragment="todo-2">Why?</a>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<p class="mb-2"><strong>Goal.</strong> After the revocation check, record the caller's <code>jti</code> and expiry, in both <code>GetAllOrders</code> and <code>GetMyOrders</code> (the second block is marked "continued").</p>
+		<p class="mb-1 mt-3"><strong>Hints</strong></p>
+		<ul class="mb-3">
+			<li><code>var expClaim = user.FindFirstValue(JwtRegisteredClaimNames.Exp);</code></li>
+			<li><code>var expiry = DateTimeOffset.FromUnixTimeSeconds(long.Parse(expClaim!)).UtcDateTime;</code></li>
+			<li><code>recentTokenStore.Record(user.Identity!.Name!, jti!, expiry);</code></li>
+		</ul>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+			<div><strong>Expected result.</strong> Every call to <code>/orders</code> or <code>/orders/me</code> updates the store. Open <strong>Orders</strong> as alice, then lock alice out on <a asp-controller="Incident" asp-action="Index">Incident response</a>: with TODOs 1 and 3 in place the lock-out finds her token. Before this TODO it answers <em>No recent token on record for alice</em>.</div>
+		</div>
+	</div>
+	<div class="of-card-foot" id="solution-2">
+		<p class="mb-2"><strong>Solution</strong></p>
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				C#
+			</div>
+<pre><code>var expClaim = user.FindFirstValue(JwtRegisteredClaimNames.Exp);
+var expiry   = DateTimeOffset.FromUnixTimeSeconds(long.Parse(expClaim!)).UtcDateTime;
+recentTokenStore.Record(user.Identity!.Name!, jti!, expiry);</code></pre>
+		</div>
+		<p class="mb-2"><strong>Why it works.</strong> Recording happens after the revocation check, so a revoked token can never become a user's "most recent" one. <code>exp</code> is a Unix timestamp in seconds; converting it to a UTC <code>DateTime</code> lets the revocation store compare it with <code>DateTime.UtcNow</code> when it prunes.</p>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20z" /><path d="M12 10v4" /><path d="M12 17h.01" /></svg></span>
+			<div><strong>Watch out.</strong> Add the same lines to <code>GetMyOrders</code> (the "continued" block). An endpoint that does not record makes the incident endpoint revoke an older token and leave the one the attacker is actually using.</div>
+		</div>
+	</div>
+</div>
+
+<div class="of-card mb-3" id="todo-3">
+	<div class="of-card-head">
+		<span class="of-chip">TODO 3</span>
+		<div>
+			<h3>Implement the incident endpoint</h3>
+			<p><code>OrdersApi/Program.cs</code></p>
+		</div>
+		<div class="ms-auto d-flex align-items-center gap-2" data-progress="3" hidden>
+			<span class="of-status of-status--pending" data-progress-pill>Checking&hellip;</span>
+			<a class="small" asp-controller="Verify" asp-action="Index" asp-fragment="todo-3">Why?</a>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<p class="mb-2"><strong>Goal.</strong> Replace <code>Results.StatusCode(501)</code> in the <code>MapPost(&quot;/api/security/incident&quot;, ...)</code> stub: an admin names a compromised user, and the endpoint revokes that user's most recent token — no raw token needed.</p>
+		<p class="mb-1 mt-3"><strong>Hints</strong></p>
+		<ul class="mb-3">
+			<li><code>if (!recent.TryGet(req.Username, out var jti, out var expiry)) return Results.NotFound(new { error = &quot;No recent token on record for user&quot; });</code></li>
+			<li>Otherwise <code>revoked.Revoke(jti, expiry);</code> and <code>return Results.Ok(new { revoked = jti, username = req.Username });</code></li>
+			<li>The lambda now has several statements, so give it a block body <code>{ ... }</code>. Keep <code>.RequireAuthorization(&quot;AdminOnly&quot;)</code>.</li>
+		</ul>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+			<div><strong>Expected result.</strong> On <a asp-controller="Incident" asp-action="Index">Incident response</a>, locking alice out after she viewed Orders reads <strong>Revoked token &hellip; for alice</strong>, and the <a asp-controller="TokenLedger" asp-action="Index">Token ledger</a> shows that token as <em>Revoked</em>. Before this TODO it reads <em>Not implemented yet &mdash; the incident endpoint still answers 501</em>. Phases 1 and 2 of the playbook below pass.</div>
+		</div>
+	</div>
+	<div class="of-card-foot" id="solution-3">
+		<p class="mb-2"><strong>Solution</strong></p>
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				C#
+			</div>
+<pre><code>app.MapPost(&quot;/api/security/incident&quot;,
+    (IncidentRequest req, RecentTokenStore recent, RevokedTokenStore revoked) =&gt;
+{
+    if (!recent.TryGet(req.Username, out var jti, out var expiry))
+        return Results.NotFound(new { error = &quot;No recent token on record for user&quot; });
+
+    revoked.Revoke(jti, expiry);
+    return Results.Ok(new { revoked = jti, username = req.Username });
+})
+.RequireAuthorization(&quot;AdminOnly&quot;);</code></pre>
+		</div>
+		<p class="mb-2"><strong>Why it works.</strong> One call combines two earlier layers — the recent-token lookup and the exercise 6 revocation list — so the first response to a breach takes seconds and needs no copy of the stolen credential. Because it is admin-only and every call carries the responder's own token, the action is attributable.</p>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20z" /><path d="M12 10v4" /><path d="M12 17h.01" /></svg></span>
+			<div><strong>Watch out.</strong> Never drop <code>.RequireAuthorization(&quot;AdminOnly&quot;)</code>. An incident endpoint that any authenticated user can call is a denial-of-service button: anyone could sign every other user out.</div>
+		</div>
+	</div>
+</div>
+
+<div class="of-card mb-3" id="todo-4">
+	<div class="of-card-head">
+		<span class="of-chip">TODO 4</span>
+		<div>
+			<h3>Pin the client certificate thumbprint</h3>
+			<p><code>OrdersApi/Program.cs</code></p>
+		</div>
+		<div class="ms-auto d-flex align-items-center gap-2" data-progress="4" hidden>
+			<span class="of-status of-status--pending" data-progress-pill>Checking&hellip;</span>
+			<a class="small" asp-controller="Verify" asp-action="Index" asp-fragment="todo-4">Why?</a>
+		</div>
+	</div>
+	<div class="of-card-body">
+		<p class="mb-2"><strong>Goal.</strong> Inside <code>OnCertificateValidated</code>, after the subject check, optionally require one exact certificate. A subject name can be reissued by anyone who can create a certificate; a thumbprint identifies one certificate.</p>
+		<p class="mb-1 mt-3"><strong>Hints</strong></p>
+		<ul class="mb-3">
+			<li><code>var allowedThumbprint = config[&quot;Mtls:AllowedThumbprint&quot;];</code></li>
+			<li>If it is not empty and <code>!ctx.ClientCertificate.Thumbprint.Equals(allowedThumbprint, StringComparison.OrdinalIgnoreCase)</code>, call <code>ctx.Fail(&quot;Certificate thumbprint is not trusted.&quot;);</code> and <code>return Task.CompletedTask;</code></li>
+			<li>Leave <code>Mtls:AllowedThumbprint</code> empty in <code>OrdersApi/appsettings.json</code> for Phases 1–5.</li>
+		</ul>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+			<div><strong>Expected result.</strong> No change while the setting is empty: <em>Test impostor certificate</em> on <a asp-controller="Incident" asp-action="Index">Incident response</a> reads <em>Accepted (200) &mdash; any certificate with this subject gets in</em>. With the new thumbprint pinned (Phase 6) it reads <em>Rejected (403) &mdash; only the pinned certificate is accepted</em>, and the Orders page keeps working. Phase 6 passes.</div>
+		</div>
+	</div>
+	<div class="of-card-foot" id="solution-4">
+		<p class="mb-2"><strong>Solution</strong></p>
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				C#
+			</div>
+<pre><code>var allowedThumbprint = config[&quot;Mtls:AllowedThumbprint&quot;];
+if (!string.IsNullOrEmpty(allowedThumbprint) &amp;&amp;
+    !ctx.ClientCertificate.Thumbprint.Equals(
+        allowedThumbprint, StringComparison.OrdinalIgnoreCase))
+{
+    ctx.Fail(&quot;Certificate thumbprint is not trusted.&quot;);
+    return Task.CompletedTask;
+}</code></pre>
+		</div>
+		<p class="mb-2"><strong>Why it works.</strong> The subject check trusts any certificate named <code>CN=ZeroTrustDemo.Web</code>, and anyone can mint a self-signed certificate with that name. The thumbprint is a hash of one specific certificate, so pinning it means only that certificate is accepted — rotating the certificate and updating the pin retires the leaked one immediately. The API answers 403, not a TLS failure, because the certificate is still presented; the authorization policy then refuses it.</p>
+		<div class="of-callout">
+			<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20z" /><path d="M12 10v4" /><path d="M12 17h.01" /></svg></span>
+			<div><strong>Watch out.</strong> A pin must change whenever the certificate does. Rotate the certificate without updating <code>Mtls:AllowedThumbprint</code> and the web app is locked out of its own API — plan both steps together.</div>
+		</div>
+	</div>
+</div>
+
+<div class="of-section-head mt-4"><h2>Validate</h2></div>
+
+<p class="mb-3">Run the six phases in the app first: every check below happens on <a asp-controller="Incident" asp-action="Index">Incident response</a>, the <a asp-controller="TokenLedger" asp-action="Index">Token ledger</a>, <a asp-controller="SigningKeys" asp-action="Index">Signing keys</a> and the <a asp-controller="Orders" asp-action="Index">Orders</a> page. Each phase keeps its PowerShell version for anyone who prefers the terminal.</p>
+
+<div class="of-card mb-3">
+	<div class="of-card-head"><div><h3>Phase 0 — Setup</h3></div></div>
+	<div class="of-card-body">
+		<ol class="ps-3 mb-3">
+			<li class="mb-1">Sign in as <code>alice</code> and open <strong>Orders</strong>. The Orders API remembers the token that request carried.</li>
+			<li class="mb-1">Open the <a asp-controller="TokenLedger" asp-action="Index">Token ledger</a>: one <em>Live</em> token for alice, signed with <code>key-v1</code>. Press <strong>Check</strong>; <code>/orders/me</code> reads <em>Accepted (200)</em>. This is the &ldquo;stolen&rdquo; token of the scenario.</li>
+		</ol>
+		<p class="mb-3">In the terminal: the Orders API requires a client certificate on every request. The <code>curl</code> builds that ship with Windows and Git refuse this certificate file, so the playbook uses PowerShell. Run this from the folder that contains this exercise's <code>.slnx</code>, with the AppHost running:</p>
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				PowerShell
+			</div>
+<pre><code>$cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2(&quot;$PWD\Web\certs\web-client.pfx&quot;, &quot;workshop&quot;)
+function Get-Token($User) {
+  $body = @@{ username = $User; password = 'Pass123$' } | ConvertTo-Json
+  (Invoke-RestMethod -Method Post @(WebUrl)/api/auth/token -ContentType 'application/json' -Body $body).accessToken
+}
+function Api($Path, $Token, $Method = 'Get', $Body = $null) {
+  try {
+    $r = Invoke-WebRequest &quot;@(OrdersApiUrl)$Path&quot; -Method $Method -Certificate $cert -UseBasicParsing -Headers @@{ Authorization = &quot;Bearer $Token&quot; } -ContentType 'application/json' -Body $Body
+    &quot;$($r.StatusCode) $($r.Content)&quot;
+  } catch { &quot;$([int]$_.Exception.Response.StatusCode)&quot; }
+}
+
+$ALICE_TOKEN = Get-Token alice      # the &quot;stolen&quot; token
+Api /orders/me $ALICE_TOKEN          # 200 — and RecentTokenStore now remembers this jti</code></pre>
+		</div>
+		<p class="mb-3">On macOS or Linux, OpenSSL-based <code>curl</code> works too: <code>--cert-type P12 --cert Web/certs/web-client.pfx:workshop</code>.</p>
+	</div>
+</div>
+
+<div class="of-card mb-3">
+	<div class="of-card-head"><div><h3>Phase 1 — Revoke the stolen token</h3></div></div>
+	<div class="of-card-body">
+		<ol class="ps-3 mb-3">
+			<li class="mb-1">Open <a asp-controller="Incident" asp-action="Index">Incident response</a>, leave <code>alice</code> selected and press <strong>Lock out</strong>.</li>
+			<li class="mb-1">The outcome reads <strong>Revoked token &hellip; for alice</strong> with the first characters of the token's <code>jti</code>. In the Token ledger that row now reads <em>Revoked &middot; hh:mm:ss</em>.</li>
+		</ol>
+		<p class="mb-3">With TODO 3 missing the outcome reads <em>Not implemented yet &mdash; the incident endpoint still answers 501</em>; with TODO 1 missing, <em>The Orders API failed (500) &middot; NotImplementedException</em>; with TODO 2 missing, <em>No recent token on record for alice</em>.</p>
+		<p class="mb-3">The same from the terminal:</p>
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				PowerShell
+			</div>
+<pre><code>$ADMIN_TOKEN = Get-Token alice      # the responder's token (alice is the only admin)
+Api /api/security/incident $ADMIN_TOKEN Post '{&quot;username&quot;:&quot;alice&quot;}'
+# 200 {&quot;revoked&quot;:&quot;&lt;jti of ALICE_TOKEN&gt;&quot;,&quot;username&quot;:&quot;alice&quot;}</code></pre>
+		</div>
+		<p class="mb-3">Uses the revocation store from exercise 6 and your <code>RecentTokenStore</code> — the responder never needed the stolen token itself.</p>
+	</div>
+</div>
+
+<div class="of-card mb-3">
+	<div class="of-card-head"><div><h3>Phase 2 — Verify the revocation</h3></div></div>
+	<div class="of-card-body">
+		<ol class="ps-3 mb-3">
+			<li class="mb-1">In the <a asp-controller="TokenLedger" asp-action="Index">Token ledger</a> press <strong>Check</strong> on the revoked row: <code>/orders/me</code> reads <em>Rejected (401)</em>. The signature and the expiry are fine &mdash; the Orders API remembers the revocation.</li>
+			<li class="mb-1">Open <strong>Orders</strong>: the orders are listed. The web app stopped sending the revoked token and issued a new one; the ledger lists it as <em>Live</em> with a different <code>jti</code>, and <strong>Check</strong> reads <em>Accepted (200)</em>.</li>
+		</ol>
+		<p class="mb-3">The same from the terminal:</p>
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				PowerShell
+			</div>
+<pre><code>Api /orders/me $ALICE_TOKEN          # 401 — revoked
+$ADMIN_TOKEN = Get-Token alice       # the fresh token the web app issued after the lock-out
+Api /orders/me $ADMIN_TOKEN          # 200 — a different jti, untouched</code></pre>
+		</div>
+		<p class="mb-3">The web app learns that a token is revoked from the lock-out on Incident response or from <strong>Revoke</strong> on the Token ledger &mdash; not from a call made straight to the Orders API. If you ran Phase 1 from the terminal, press <strong>Revoke</strong> once on that token's row in the Token ledger; <code>Get-Token alice</code> then returns a new token.</p>
+	</div>
+</div>
+
+<div class="of-card mb-3">
+	<div class="of-card-head"><div><h3>Phase 3 — Rotate the signing key</h3></div></div>
+	<div class="of-card-body">
+		<p class="mb-3">Assume the signing key leaked with the token. Add <code>key-v2</code> and retire <code>key-v1</code>:</p>
+		<ul class="mb-3">
+			<li class="mb-1"><strong>Web</strong> (<code>Web/appsettings.json</code>): add <code>key-v2</code> with <code>&quot;IsActive&quot;: true</code> and set <code>key-v1</code> to <code>&quot;IsActive&quot;: false</code>. The app signs with the new key and can still sign a probe with the old one.</li>
+			<li class="mb-1"><strong>Orders API</strong> (<code>OrdersApi/appsettings.json</code>): add <code>key-v2</code>, active, and <strong>remove <code>key-v1</code> entirely</strong>. An inactive key is still trusted for validation &mdash; exactly what you do not want for a compromised key.</li>
+		</ul>
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				JSON — the Orders API's Jwt section
+			</div>
+<pre><code>&quot;Jwt&quot;: {
+  &quot;Keys&quot;: [
+    { &quot;Id&quot;: &quot;key-v2&quot;, &quot;Value&quot;: &quot;&lt;any string of 32 or more characters&gt;&quot;, &quot;IsActive&quot;: true }
+  ]
+}</code></pre>
+		</div>
+		<p class="mb-2">Restart the AppHost, then:</p>
+		<ol class="ps-3 mb-3">
+			<li class="mb-1">Open <a asp-controller="SigningKeys" asp-action="Index">Signing keys</a> and press <strong>Test</strong> on both rows: <code>key-v1</code> reads <em>Rejected (401)</em>, <code>key-v2</code> reads <em>Accepted (200)</em>.</li>
+			<li class="mb-1">Open the <a asp-controller="JwtBrowser" asp-action="Index">JWT browser</a>: the header pane shows <code>&quot;kid&quot;: &quot;key-v2&quot;</code>. Open <strong>Orders</strong>: the page still works, with a token signed by the new key.</li>
+		</ol>
+		<p class="mb-3">The same from the terminal (keep the same PowerShell window, so <code>$cert</code>, <code>Get-Token</code> and <code>Api</code> are still defined):</p>
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				PowerShell
+			</div>
+<pre><code>Api /orders/me $ADMIN_TOKEN          # 401 — signed with key-v1, no longer trusted
+$NEW_TOKEN = Get-Token alice
+Api /orders/me $NEW_TOKEN            # 200 — kid is key-v2</code></pre>
+		</div>
+		<p class="mb-3">OBO tokens are signed with the separate <code>Jwt:SigningKey</code> / <code>OboToken:SigningKey</code> pair, so the Reports Service is unaffected.</p>
+	</div>
+</div>
+
+<div class="of-card mb-3">
+	<div class="of-card-head"><div><h3>Phase 4 — Rotate the encryption key</h3></div></div>
+	<div class="of-card-body">
+		<p class="mb-3">Generate a new key (32 random bytes, Base64):</p>
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				PowerShell
+			</div>
+<pre><code>$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)</code></pre>
+		</div>
+		<ol class="ps-3 mb-3">
+			<li class="mb-1">In <code>OrdersApi/appsettings.json</code> and <code>ReportsService/appsettings.json</code>, add <code>{ &quot;Id&quot;: &quot;enc-key-v2&quot;, &quot;Value&quot;: &quot;&lt;that key&gt;&quot;, &quot;IsActive&quot;: true }</code> to <code>Encryption:Keys</code> and set <code>enc-key-v1</code> to <code>&quot;IsActive&quot;: false</code>.</li>
+			<li class="mb-1">Keep <code>enc-key-v1</code> in the Reports Service until the queue has drained &mdash; messages already encrypted with it still need it.</li>
+			<li class="mb-1">Restart, sign in as alice and open <strong>Orders</strong>. On <a asp-controller="Incident" asp-action="Index">Incident response</a> the <em>Message encryption</em> card shows <code>enc-key-v2</code> <em>Active</em> at the Orders API, and the Reports Service <em>last decrypted with</em> <code>enc-key-v2</code> at the time of your view.</li>
+		</ol>
+		<p class="mb-3">In the terminal, <code>Invoke-RestMethod @(ReportsUrl)/reports | Select-Object -Last 1</code> shows the new entry with <code>keyId</code> <code>enc-key-v2</code>.</p>
+	</div>
+</div>
+
+<div class="of-card mb-3">
+	<div class="of-card-head"><div><h3>Phase 5 — Verify the system is clean</h3></div></div>
+	<div class="of-card-body">
+		<ol class="ps-3 mb-3">
+			<li class="mb-1">Open <strong>Orders</strong>: the six orders are listed, and the request publishes an audit message.</li>
+			<li class="mb-1">Open <a asp-controller="SigningKeys" asp-action="Index">Signing keys</a>: <code>key-v1</code> still reads <em>Rejected (401)</em>, so anything signed with the old key &mdash; the stolen token included &mdash; stays dead. (The Token ledger starts empty after a restart, which is why the key check is the proof here.)</li>
+			<li class="mb-1">On <a asp-controller="Incident" asp-action="Index">Incident response</a> the <em>Message encryption</em> card still names <code>enc-key-v2</code> as the key the Reports Service last decrypted with.</li>
+		</ol>
+		<p class="mb-3">The same from the terminal:</p>
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				PowerShell
+			</div>
+<pre><code>$FRESH = Get-Token alice
+Api /orders $FRESH                   # 200, six orders (also publishes an audit message)
+Invoke-RestMethod @(ReportsUrl)/reports | Select-Object -Last 1   # the new entry
+Api /orders $ALICE_TOKEN             # 401 — the stolen token stays dead</code></pre>
+		</div>
+	</div>
+</div>
+
+<div class="of-card mb-3">
+	<div class="of-card-head"><div><h3>Phase 6 — Rotate and pin the client certificate</h3></div></div>
+	<div class="of-card-body">
+		<p class="mb-3">Assume the web app's client certificate leaked too. Issue a new one and trust only that one.</p>
+		<ol class="ps-3 mb-3">
+			<li class="mb-1">Copy <code>Web\certs\web-client.pfx</code> to <code>Web\certs\old-web-client.pfx</code>, then delete <code>web-client.pfx</code>.</li>
+			<li class="mb-1">Restart. The web app generates a new certificate with the same subject (<code>CN=ZeroTrustDemo.Web</code>) &mdash; the subject check alone cannot tell the two apart.</li>
+			<li class="mb-1">Open <a asp-controller="Incident" asp-action="Index">Incident response</a>: the <em>Client certificate</em> card shows the new thumbprint this app presents (use <strong>Copy</strong>). In the terminal: <code>(New-Object System.Security.Cryptography.X509Certificates.X509Certificate2(&quot;$PWD\Web\certs\web-client.pfx&quot;, &quot;workshop&quot;)).Thumbprint</code></li>
+			<li class="mb-1">Put it in <code>OrdersApi/appsettings.json</code> &rarr; <code>Mtls:AllowedThumbprint</code>, and restart.</li>
+			<li class="mb-1">Back on Incident response the card says the pinned thumbprint <em>matches this app</em>. Press <strong>Test impostor certificate</strong>: <em>Rejected (403) &mdash; only the pinned certificate is accepted</em>. Press <strong>Check retired certificate</strong> (it appears once <code>old-web-client.pfx</code> exists): <em>Rejected (403)</em>. Open <strong>Orders</strong>: it still lists the orders, because the web app presents the new certificate.</li>
+		</ol>
+		<p class="mb-3">The same from the terminal:</p>
+		<div class="of-codeblock mb-3">
+			<div class="of-codeblock-head">
+				<span class="of-codeblock-dots"><i></i><i></i><i></i></span>
+				PowerShell
+			</div>
+<pre><code>$cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2(&quot;$PWD\Web\certs\old-web-client.pfx&quot;, &quot;workshop&quot;)
+Api /orders/me (Get-Token alice)     # 403 — same subject, wrong thumbprint
+$cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2(&quot;$PWD\Web\certs\web-client.pfx&quot;, &quot;workshop&quot;)
+Api /orders/me (Get-Token alice)     # 200</code></pre>
+		</div>
+		<p class="mb-3">If all six phases pass, every layer is verified.</p>
+	</div>
+</div>
+
+<div class="of-callout mb-3">
+	<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></span>
+	<div><strong>Finished?</strong> All four TODO chips above read <strong>Done</strong>. A restart clears what the web app remembered, so after Phases 3&ndash;6 the chips for TODOs 1&ndash;3 read <em>Cannot tell yet</em> until alice has viewed Orders and been locked out once more (Phase 1 again). <a asp-controller="Verify" asp-action="Index">Verify</a> explains each status.</div>
+</div>
+
+@section Scripts {
+	@if (IsAdmin)
+	{
+	<script>
+		// Live status chips on the TODO cards. A signed-in admin polls Verify/Status;
+		// if the session turns out not to be one (expired cookie), the sign-in note
+		// takes over and polling stops.
+		(() => {
+			const StatusUrl = "@Url.Action("Status", "Verify")";
+			const PollMs    = 4000;
+
+			const Labels  = { done: "Done", notDone: "Not done", unknown: "Cannot tell yet" };
+			const Classes = {
+				done:    "of-status of-status--paid",
+				notDone: "of-status text-danger-emphasis bg-danger-subtle border-danger-subtle",
+				unknown: "of-status of-status--pending"
+			};
+
+			const Note      = document.getElementById("ProgressNote");
+			const Reconnect = document.getElementById("ProgressReconnecting");
+			const Slots     = document.querySelectorAll("[data-progress]");
+
+			function Render(Todo) {
+				const Slot = document.querySelector("[data-progress='" + Todo.key + "']");
+				if (!Slot) {
+					return;
+				}
+
+				const Pill = Slot.querySelector("[data-progress-pill]");
+				Pill.className = Classes[Todo.state] || Classes.unknown;
+				Pill.textContent = Labels[Todo.state] || Labels.unknown;
+				Pill.title = Todo.detail;
+				Slot.hidden = false;
+			}
+
+			async function Poll() {
+				try {
+					const Response = await fetch(StatusUrl, {
+						headers: { "X-Requested-With": "XMLHttpRequest", "Accept": "application/json" },
+						credentials: "same-origin",
+						redirect: "manual"
+					});
+
+					const Json = (Response.headers.get("content-type") || "").includes("json");
+
+					if (Response.type === "opaqueredirect" || Response.status === 401 || Response.status === 403 || (Response.ok && !Json)) {
+						// Not signed in as an admin: no pills, one note, no more polling.
+						Reconnect.hidden = true;
+						Slots.forEach((Slot) => { Slot.hidden = true; });
+						Note.hidden = false;
+						return;
+					}
+
+					if (!Response.ok || !Json) {
+						throw new Error("status " + Response.status);
+					}
+
+					(await Response.json()).todos.forEach(Render);
+					Note.hidden = true;
+					Reconnect.hidden = true;
+				} catch {
+					Reconnect.hidden = false;
+				}
+
+				setTimeout(Poll, PollMs);
+			}
+
+			Poll();
+		})();
+	</script>
+	}
+}

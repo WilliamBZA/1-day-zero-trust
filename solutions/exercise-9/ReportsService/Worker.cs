@@ -14,7 +14,24 @@ public class Worker
     private readonly TokenValidationParameters _validationParams;
     private readonly TokenValidationParameters _serviceTokenParams;
     private readonly ReportStore               _store;
+    private readonly ProcessingErrorStore      _errors;
     private          ILogger<Worker>?          _logger;
+
+    // Maintenance mode — the Audit log's pause button. While paused, messages
+    // stay in the queue; resuming delivers them.
+    public bool IsPaused { get; private set; }
+
+    public async Task PauseAsync()
+    {
+        await _processor.StopProcessingAsync();
+        IsPaused = true;
+    }
+
+    public async Task ResumeAsync()
+    {
+        await _processor.StartProcessingAsync();
+        IsPaused = false;
+    }
 
     // Message shape — mirrors ReportsMessage in OrdersApi (no shared lib needed)
     private sealed record ReportsMessage(
@@ -29,12 +46,14 @@ public class Worker
         ServiceBusProcessor processor,
         TokenValidationParameters validationParams,
         [FromKeyedServices("ServiceToken")] TokenValidationParameters serviceTokenParams,
-        ReportStore store)
+        ReportStore store,
+        ProcessingErrorStore errors)
     {
         _processor          = processor;
         _validationParams   = validationParams;
         _serviceTokenParams = serviceTokenParams;
         _store              = store;
+        _errors             = errors;
 
         _processor.ProcessMessageAsync += ProcessMessageAsync;
         _processor.ProcessErrorAsync   += ProcessErrorAsync;
@@ -106,7 +125,22 @@ public class Worker
             .Select(c => $"{c.Type}={c.Value}")
             .ToList();
 
-        _store.Add(new ReportEntry(msg.QueriedBy, msg.OrderCount, msg.Timestamp, allClaims));
+        // Read again on purpose: this tail must not depend on variables the blocks
+        // above declare. Feeds the Audit log's token window.
+        var auditToken = new JwtSecurityTokenHandler().ReadJwtToken(msg.OboToken);
+
+        _store.Add(new ReportEntry(
+            msg.QueriedBy,
+            msg.OrderCount,
+            msg.Timestamp,
+            allClaims,
+            args.Message.MessageId,
+            args.Message.Subject,
+            args.Message.EnqueuedTime,
+            DateTimeOffset.UtcNow,
+            auditToken.ValidFrom == DateTime.MinValue ? null : auditToken.ValidFrom,
+            auditToken.ValidTo,
+            args.Message.DeliveryCount));
 
         await args.CompleteMessageAsync(args.Message);
     }
@@ -182,6 +216,7 @@ public class Worker
     {
         _logger?.LogError(args.Exception,
             "Service Bus processor error — source={Source}", args.ErrorSource);
+        _errors.Add(args.Exception);
         return Task.CompletedTask;
     }
 }

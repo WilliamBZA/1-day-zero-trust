@@ -11,11 +11,14 @@ using Web.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.AddServiceDefaults();
+
 builder.Services.AddControllersWithViews().AddRazorRuntimeCompilation();
 builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection(JwtOptions.SectionName));
 builder.Services.AddSingleton<DemoUserStore>();
 builder.Services.AddSingleton<IssuedTokenStore>();
 builder.Services.AddSingleton<JwtTokenService>();
+builder.Services.AddSingleton<KeyProbeService>();
 builder.Services.AddSingleton<PasskeyCredentialStore>();
 
 builder.Services.AddDistributedMemoryCache();
@@ -23,15 +26,15 @@ builder.Services.AddSession(o => o.IdleTimeout = TimeSpan.FromMinutes(5));
 
 builder.Services.AddSingleton(new Fido2NetLib.Fido2(new Fido2NetLib.Fido2Configuration
 {
-	ServerDomain = "localhost",
-	ServerName   = "Zero Trust Auth Demo",
+	RPID         = "localhost",
+	RPName       = "Zero Trust Auth Demo",
 	Origins      = new HashSet<string> { "https://localhost:7801" }
 }));
 
 // HttpClient for OrdersApi — used by OrdersController (Exercise 2)
 builder.Services.AddHttpClient<OrdersApiClient>(client =>
 {
-    client.BaseAddress = new Uri("https://localhost:7802/");
+    client.BaseAddress = new Uri("https+http://ordersapi");
 });
 
 var jwtOptions   = builder.Configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>() ?? new JwtOptions();
@@ -110,6 +113,8 @@ builder.Services.AddAuthorization(options =>
 });
 
 var app = builder.Build();
+
+app.MapDefaultEndpoints();
 
 if (!app.Environment.IsDevelopment())
 {

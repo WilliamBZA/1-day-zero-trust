@@ -1,0 +1,100 @@
+@{
+	ViewData["Title"] = "Exercise 0";
+
+	// Links follow the ports this copy runs on, so the exercise and solution apps can share this text.
+	var WebUrl = $"{Context.Request.Scheme}://{Context.Request.Host}";
+}
+
+<div class="of-page-head">
+	<div>
+		<h1>Exercise 0 &mdash; Finding the PDP, PEP, and PIP in code</h1>
+		<p>Topic 1 · The security landscape of microservices</p>
+	</div>
+	<div class="of-page-head-actions">
+		<span class="of-chip of-chip--neutral">No TODOs</span>
+	</div>
+</div>
+
+<div class="of-callout of-callout--brand mb-4">
+	<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5" /><path d="M12 8h.01" /></svg></span>
+	<div>
+		<p class="mb-2">This app already works: alice can see every order, bob is turned away. Your job is to find <strong>where</strong> each part of the policy model lives in the source before you start building in exercise 1.</p>
+		<p class="mb-0">The four roles are the <strong>PAP</strong> (where policy is written down), the <strong>PIP</strong> (where facts about the user come from), the <strong>PDP</strong> (where the yes/no decision is made) and the <strong>PEP</strong> (where that decision is enforced on a request).</p>
+	</div>
+</div>
+
+<div class="row g-4 mb-4">
+	<div class="col-lg-7">
+		<div class="of-card h-100">
+			<div class="of-card-head">
+				<div>
+					<h2>Before you start</h2>
+					<p>Open, run, sign in.</p>
+				</div>
+			</div>
+			<div class="of-card-body">
+				<ol class="ps-3 mb-0">
+					<li class="mb-1">Open <code>exercise-0/Exercise0.slnx</code> in Visual Studio (or VS Code / Rider).</li>
+					<li class="mb-1">Run the <strong>Web</strong> project (F5), or <code>dotnet run --project exercise-0/Web</code> from the repository root.</li>
+					<li class="mb-1">Demo accounts: <code>alice</code> / <code>Pass123$</code> (Admin) and <code>bob</code> / <code>Pass123$</code> (User).</li>
+					<li class="mb-1">First time only: trust the HTTPS development certificate with <code>dotnet dev-certs https --trust</code>.</li>
+				</ol>
+				<p class="of-note">The dashboard maps each concept to its file as well — use it as a hint, then confirm in the code.</p>
+			</div>
+		</div>
+	</div>
+	<div class="col-lg-5">
+		<div class="of-card h-100">
+			<div class="of-card-head">
+				<div>
+					<h2>Services</h2>
+					<p>Where this copy of the exercise is running.</p>
+				</div>
+			</div>
+			<table class="of-deftable">
+				<tbody>
+					<tr><th>Web</th><td><code>@(WebUrl)</code></td></tr>
+					<tr><th>Projects</th><td><code>Web</code></td></tr>
+				</tbody>
+			</table>
+		</div>
+	</div>
+</div>
+
+<div class="of-section-head"><h2>Find each component</h2></div>
+<div class="of-card mb-4">
+	<div class="of-table-wrap">
+		<table class="of-table">
+			<thead>
+				<tr><th>Component</th><th>File</th><th>What to look for</th></tr>
+			</thead>
+			<tbody>
+				<tr><td class="of-cell-strong">PAP</td><td><code>Program.cs</code></td><td><code>AddAuthorization(...)</code> — the <code>&quot;AdminOnly&quot;</code> policy is declared here. It names the requirement; it makes no decision.</td></tr>
+				<tr><td class="of-cell-strong">PIP</td><td><code>Services/DemoUserStore.cs</code></td><td>The user attributes (username, roles) live here.</td></tr>
+				<tr><td class="of-cell-strong">PIP</td><td><code>Controllers/AccountController.cs</code></td><td>The sign-in POST reads <code>DemoUserStore</code> and turns those facts into a <code>ClaimsPrincipal</code>.</td></tr>
+				<tr><td class="of-cell-strong">PDP</td><td><code>Authorization/AdminHandler.cs</code></td><td><code>HandleRequirementAsync</code> — the only place that answers &quot;is this user an admin?&quot;</td></tr>
+				<tr><td class="of-cell-strong">PEP</td><td><code>Program.cs</code></td><td><code>UseAuthorization()</code> — the middleware that enforces the PDP's answer on every request.</td></tr>
+				<tr><td class="of-cell-strong">PEP</td><td><code>Controllers/OrdersController.cs</code></td><td><code>[Authorize(Policy = &quot;AdminOnly&quot;)]</code> — marks the resource the policy protects.</td></tr>
+			</tbody>
+		</table>
+	</div>
+</div>
+
+<div class="of-section-head mt-4"><h2>Validate</h2></div>
+
+<div class="of-card mb-3">
+	<div class="of-card-head"><div><h3>Walk through it</h3></div></div>
+	<div class="of-card-body">
+		<ol class="ps-3 mb-3">
+			<li class="mb-1">Sign in as <code>alice</code> / <code>Pass123$</code> and open <strong>Orders</strong> — all six orders appear.</li>
+			<li class="mb-1">Sign out, sign in as <code>bob</code> / <code>Pass123$</code> and open <strong>Orders</strong> — you land on the Access denied page. (On a Friday bob gets in: find the rule in the PDP that does that, and notice that no other file had to change.)</li>
+			<li class="mb-1">Open <code>Authorization/AdminHandler.cs</code>. <code>Context.Succeed(...)</code> is the only place in the app that issues a permit.</li>
+			<li class="mb-1">Put a breakpoint on <code>Context.Succeed(Requirement)</code>, sign in as alice and open Orders. When it hits, look at the call stack: which middleware called into the handler?</li>
+		</ol>
+	</div>
+</div>
+
+<div class="of-callout mt-4">
+	<span class="of-callout-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4" /><path d="m11 12 9-9" /><path d="m17 6 3 3" /></svg></span>
+	<div><strong>No TODOs here.</strong> This app already works. Exercise 1 starts from a copy with authentication removed.</div>
+</div>

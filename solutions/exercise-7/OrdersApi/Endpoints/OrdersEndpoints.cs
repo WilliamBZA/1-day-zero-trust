@@ -23,7 +23,8 @@ public static class OrdersEndpoints
 		ILoggerFactory loggerFactory,
 		ServiceBusSender sender,
 		OboTokenService oboTokenService,
-		RevokedTokenStore revokedTokenStore)
+		RevokedTokenStore revokedTokenStore,
+		PublishedEventStore PublishedEvents)
 	{
 		var jti = user.FindFirstValue(JwtRegisteredClaimNames.Jti);
 		if (revokedTokenStore.IsRevoked(jti!)) return Results.Unauthorized();
@@ -48,10 +49,12 @@ public static class OrdersEndpoints
 
 		var busMessage = new ServiceBusMessage(JsonSerializer.Serialize(reportMsg))
 		{
+			MessageId   = Guid.NewGuid().ToString(),
 			ContentType = "application/json"
 		};
 
 		await sender.SendMessageAsync(busMessage);
+		PublishedEvents.Record(busMessage.MessageId, "orders", user.Identity!.Name!, busMessage.Body.ToString());
 		logger.LogInformation("Published ReportsMessage for user={User}", user.Identity!.Name);
 
 		return Results.Ok(orders);

@@ -1,43 +1,50 @@
 @model Web.Models.Auth.LoginViewModel
 
 @{
-    ViewData["Title"] = "Login";
+	ViewData["Title"] = "Sign in";
+	Layout = "_AuthLayout";
 }
 
-<div class="row justify-content-center">
-    <div class="col-md-6 col-lg-5">
-        <div class="card shadow-sm">
-            <div class="card-body">
-                <h1 class="h4 mb-3">Sign in with username and password</h1>
+<h2>Sign in to OrderFlow</h2>
+<p class="of-auth-sub">Use your workspace account to continue.</p>
 
-                <form asp-action="Login" method="post">
-                    @Html.AntiForgeryToken()
-                    <input asp-for="ReturnUrl" type="hidden" />
+<form asp-action="Login" method="post">
+	@Html.AntiForgeryToken()
+	<input asp-for="ReturnUrl" type="hidden" />
 
-                    <div asp-validation-summary="ModelOnly" class="text-danger mb-2"></div>
+	<div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div>
 
-                    <div class="mb-3">
-                        <label asp-for="Username" class="form-label"></label>
-                        <input asp-for="Username" class="form-control" autocomplete="username" />
-                        <span asp-validation-for="Username" class="text-danger"></span>
-                    </div>
+	<div class="mb-3">
+		<label asp-for="Username" class="form-label"></label>
+		<input asp-for="Username" class="form-control" autocomplete="username" placeholder="alice" />
+		<span asp-validation-for="Username" class="text-danger"></span>
+	</div>
 
-                    <div class="mb-3">
-                        <label asp-for="Password" class="form-label"></label>
-                        <input asp-for="Password" class="form-control" autocomplete="current-password" />
-                        <span asp-validation-for="Password" class="text-danger"></span>
-                    </div>
+	<div class="mb-4">
+		<label asp-for="Password" class="form-label"></label>
+		<input asp-for="Password" class="form-control" autocomplete="current-password" placeholder="&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;" />
+		<span asp-validation-for="Password" class="text-danger"></span>
+	</div>
 
-                    <button type="submit" class="btn btn-primary w-100">Sign in</button>
-                </form>
+	<button type="submit" class="btn btn-primary w-100">Sign in</button>
+</form>
 
-                <hr />
-                <p class="mb-0">Demo accounts: <code>alice</code> / <code>Pass123$</code> or <code>bob</code> / <code>Pass123$</code>.</p>
-            </div>
-        </div>
-    </div>
+<div class="of-divider">or</div>
+
+<a asp-controller="Account" asp-action="OpenIdLogin" class="btn btn-outline-secondary w-100">
+	Continue with single sign-on
+</a>
+
+<div class="of-callout of-callout--brand mt-4">
+	<span class="of-callout-icon">
+		<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5" /><path d="M12 7.5h.01" /></svg>
+	</span>
+	<span>
+		<strong>Demo accounts.</strong>
+		Sign in as <code>alice</code> (Admin) or <code>bob</code> (User) &mdash; both use the password <code>Pass123$</code>.
+	</span>
 </div>
 
 @section Scripts {
-    <partial name="_ValidationScriptsPartial" />
+	<partial name="_ValidationScriptsPartial" />
 }

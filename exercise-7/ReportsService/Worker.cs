@@ -43,6 +43,22 @@ public class Worker
 
     public Task StopAsync() => _processor.StopProcessingAsync();
 
+    // Maintenance mode — the Audit log's pause button. While paused, messages
+    // stay in the queue; resuming delivers them.
+    public bool IsPaused { get; private set; }
+
+    public async Task PauseAsync()
+    {
+        await _processor.StopProcessingAsync();
+        IsPaused = true;
+    }
+
+    public async Task ResumeAsync()
+    {
+        await _processor.StartProcessingAsync();
+        IsPaused = false;
+    }
+
     private async Task ProcessMessageAsync(ProcessMessageEventArgs args)
     {
         var msg = JsonSerializer.Deserialize<ReportsMessage>(
@@ -103,7 +119,22 @@ public class Worker
             .Select(c => $"{c.Type}={c.Value}")
             .ToList();
 
-        _store.Add(new ReportEntry(msg.QueriedBy, msg.OrderCount, msg.Timestamp, allClaims));
+        // Read again on purpose: this tail must not depend on variables the
+        // block above declares. Feeds the Audit log's token window.
+        var auditToken = new JwtSecurityTokenHandler().ReadJwtToken(msg.OboToken);
+
+        _store.Add(new ReportEntry(
+            msg.QueriedBy,
+            msg.OrderCount,
+            msg.Timestamp,
+            allClaims,
+            args.Message.MessageId,
+            args.Message.Subject,
+            args.Message.EnqueuedTime,
+            DateTimeOffset.UtcNow,
+            auditToken.ValidFrom == DateTime.MinValue ? null : auditToken.ValidFrom,
+            auditToken.ValidTo,
+            args.Message.DeliveryCount));
 
         await args.CompleteMessageAsync(args.Message);
     }

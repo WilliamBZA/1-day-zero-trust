@@ -32,7 +32,7 @@ public class OboTokenService
             //
             // HINT 1 — Add a Claim with type "enqueue_time" and the current UTC
             //           time formatted as a round-trip string ("o" format).
-            // HINT 3 — See solutions/exercise-7/ for the full implementation.
+            // HINT 2 — See solutions/exercise-7/ for the full implementation.
             //
             // YOUR CODE STARTS HERE ↓
             // TODO 1: add enqueue_time claim here

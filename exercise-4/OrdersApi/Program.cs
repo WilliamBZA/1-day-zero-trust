@@ -5,6 +5,8 @@ using OrdersApi.Endpoints;
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.AddServiceDefaults();
+
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
@@ -30,8 +32,9 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 //           options lambda, and call options.AddPolicy() twice.
 // HINT 2 — Use policy.RequireRole() for role-based checks and
 //           policy.RequireClaim() for claim-value checks.
-// HINT 3 — Keep the FallbackPolicy from exercise 3 — it ensures every
-//           endpoint requires authentication by default.
+// HINT 3 — Set options.FallbackPolicy inside the same lambda, as in exercise 3.
+//           The stub below dropped it, so without it an endpoint that forgets
+//           [Authorize] would be anonymous again.
 // HINT 4 — See solutions/exercise-4/ for the full implementation.
 //
 // YOUR CODE STARTS HERE ↓
@@ -40,6 +43,8 @@ builder.Services.AddAuthorization(); // ← stub; replace with TODO 1
 // ─────────────────────────────────────────────────────────────────────────
 
 var app = builder.Build();
+
+app.MapDefaultEndpoints();
 
 app.UseAuthentication();
 app.UseAuthorization();

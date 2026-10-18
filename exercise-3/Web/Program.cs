@@ -11,6 +11,8 @@ using Web.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.AddServiceDefaults();
+
 builder.Services.AddControllersWithViews().AddRazorRuntimeCompilation();
 builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection(JwtOptions.SectionName));
 builder.Services.AddSingleton<DemoUserStore>();
@@ -22,16 +24,23 @@ builder.Services.AddSession(o => o.IdleTimeout = TimeSpan.FromMinutes(5));
 
 builder.Services.AddSingleton(new Fido2NetLib.Fido2(new Fido2NetLib.Fido2Configuration
 {
-    ServerDomain = "localhost",
-    ServerName   = "Zero Trust Auth Demo",
+    RPID         = "localhost",
+    RPName       = "Zero Trust Auth Demo",
     Origins      = new HashSet<string> { "https://localhost:7301" }
 }));
 
 // HttpClient for OrdersApi — used by OrdersController (Exercise 3)
+// What the Orders pages sent and got back: the outbound handler notes whether a bearer
+// header left the Web app, the outcome log keeps what came back.
+builder.Services.AddSingleton<OutboundHeaderLog>();
+builder.Services.AddTransient<OutboundHeaderHandler>();
+builder.Services.AddSingleton<OrdersOutcomeLog>();
+
 builder.Services.AddHttpClient<OrdersApiClient>(client =>
 {
-    client.BaseAddress = new Uri("https://localhost:7302/");
-});
+    client.BaseAddress = new Uri("https+http://ordersapi");
+})
+.AddHttpMessageHandler<OutboundHeaderHandler>();
 
 var jwtOptions = builder.Configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>() ?? new JwtOptions();
 var signingKey  = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtOptions.SigningKey));
@@ -114,6 +123,8 @@ builder.Services
 // ─────────────────────────────────────────────────────────────────────────
 
 var app = builder.Build();
+
+app.MapDefaultEndpoints();
 
 if (!app.Environment.IsDevelopment())
 {

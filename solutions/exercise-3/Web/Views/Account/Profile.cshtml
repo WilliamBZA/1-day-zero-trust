@@ -1,28 +1,68 @@
 @{
-    ViewData["Title"] = "Profile";
+	ViewData["Title"] = "Profile";
 
-    var DisplayName = User.Identity?.Name
-        ?? User.FindFirst("preferred_username")?.Value
-        ?? User.FindFirst("name")?.Value
-        ?? User.FindFirst("sub")?.Value
-        ?? "unknown";
+	var DisplayName = User.Identity?.Name
+		?? User.FindFirst("preferred_username")?.Value
+		?? User.FindFirst("name")?.Value
+		?? User.FindFirst("sub")?.Value
+		?? "unknown";
+
+	var Claims = User.Claims.ToList();
 }
 
-<div class="card shadow-sm">
-    <div class="card-body">
-        <h1 class="h4">Authenticated Profile</h1>
-        <p class="mb-3">This page is protected by cookie authentication.</p>
+<div class="of-page-head">
+	<div>
+		<h1>Profile</h1>
+		<p>Who you are according to the current session.</p>
+	</div>
+</div>
 
-        <div class="mb-3">
-            <strong>Name:</strong> @DisplayName
-        </div>
+<div class="of-card mb-4">
+	<div class="of-card-body d-flex align-items-center gap-3">
+		<span class="of-avatar of-avatar-lg of-avatar-@ViewHelpers.AvatarHue(DisplayName)">@ViewHelpers.Initials(DisplayName)</span>
+		<div>
+			<h2 class="h5 mb-1">@DisplayName</h2>
+			<div class="d-flex align-items-center gap-2 flex-wrap">
+				<span class="of-chip">@(User.IsInRole("Admin") ? "Administrator" : "Member")</span>
+				<span class="of-chip of-chip--neutral">@(User.Identity?.AuthenticationType ?? "no scheme")</span>
+			</div>
+		</div>
+	</div>
+</div>
 
-        <h2 class="h5">Claims</h2>
-        <ul class="list-group list-group-flush">
-            @foreach (var claim in User.Claims)
-            {
-                <li class="list-group-item px-0"><code>@claim.Type</code> = <span>@claim.Value</span></li>
-            }
-        </ul>
-    </div>
+<div class="of-card">
+	<div class="of-card-head">
+		<div>
+			<h2>Session claims</h2>
+			<p>@Claims.Count claim@(Claims.Count == 1 ? "" : "s") carried by this identity.</p>
+		</div>
+	</div>
+
+	@if (Claims.Count == 0)
+	{
+		<div class="of-empty">
+			<span class="of-empty-icon">
+				<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5" /><path d="M4.5 20a7.5 7.5 0 0 1 15 0" /></svg>
+			</span>
+			<h2>No claims on this identity</h2>
+			<p>Sign in to populate the session with claims from the authentication handler.</p>
+			<a asp-controller="Account" asp-action="Login" class="btn btn-primary">Sign in</a>
+		</div>
+	}
+	else
+	{
+		<div class="of-table-wrap">
+			<table class="of-deftable">
+				<tbody>
+					@foreach (var Claim in Claims)
+					{
+						<tr>
+							<th scope="row">@Claim.Type</th>
+							<td>@Claim.Value</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+	}
 </div>
